@@ -116,3 +116,16 @@ fe() {
     xdg-open "${1:-.}" &>/dev/null & disown
   fi
 }
+
+# yazi, then cd to wherever you were when you quit it (q; Q quits without cd)
+y() {
+  local tmp cwd
+  tmp="$(mktemp -t yazi-cwd.XXXXXX)"
+  yazi "$@" --cwd-file="$tmp"
+  cwd="$(<"$tmp")"
+  [[ -n "$cwd" && "$cwd" != "$PWD" ]] && builtin cd -- "$cwd"
+  rm -f -- "$tmp"
+}
+
+# make a directory and go into it
+mkcd() { mkdir -p -- "$1" && builtin cd -- "$1" }

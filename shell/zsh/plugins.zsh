@@ -60,6 +60,7 @@ _dotnix_prompt_theme() {
   source $f
   ZSH_THEME_GIT_PROMPT_PREFIX="  %F{${_p_accent2}}${_p_branch} "
   ZSH_THEME_GIT_PROMPT_DIRTY=" %F{${_p_accent}}•"
+  (( $+functions[_dotnix_fzf_theme] )) && _dotnix_fzf_theme   # tools.zsh
 }
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _dotnix_prompt_theme
@@ -78,7 +79,11 @@ add-zsh-hook precmd _dotnix_prompt_gap
 add-zsh-hook preexec _dotnix_prompt_gap_reset
 
 zinit snippet OMZP::git              # git aliases: gst, gco, gd, gl, etc.
-zinit snippet OMZP::archlinux        # yay/pacman aliases
+if (( $+commands[pacman] )); then
+  zinit snippet OMZP::archlinux      # yay/pacman aliases
+elif (( $+commands[dnf] )); then
+  zinit snippet OMZP::dnf            # dnfs/dnfi/dnfu… aliases
+fi
 
 # Basic vi mode active immediately; full zsh-vi-mode loads async below
 bindkey -v
@@ -93,6 +98,18 @@ print -n '\e[5 q'
 # ── Turbo: everything else after the prompt renders ───────────────────────
 # wait"0" = schedule for after first prompt; lucid = no output
 
+# Order matters (all wait"0" load in this order): compinit, then fzf-tab
+# (it must see compinit but wrap Tab before the others), then autosuggestions
+# and highlighting, which wrap every widget, last.
+
+# Completions + compinit deferred together — Tab works within 50ms of prompt
+zinit ice wait"0" lucid blockf atinit"autoload -Uz compinit && compinit -C && zinit cdreplay -q"
+zinit light zsh-users/zsh-completions
+
+# Tab → fzf over the completions, with previews (zstyles in completions.zsh)
+zinit ice wait"0" lucid
+zinit light Aloxaf/fzf-tab
+
 zinit ice wait"0" lucid
 zinit light zsh-users/zsh-autosuggestions
 
@@ -100,17 +117,9 @@ zinit light zsh-users/zsh-autosuggestions
 zinit ice wait"0" lucid
 zinit light zdharma-continuum/fast-syntax-highlighting
 
-# Completions + compinit deferred together — Tab works within 50ms of prompt
-zinit ice wait"0" lucid blockf atinit"autoload -Uz compinit && compinit -C && zinit cdreplay -q"
-zinit light zsh-users/zsh-completions
-
-zinit ice wait"0" lucid atload"
-  bindkey '^[[A' history-substring-search-up
-  bindkey '^[[B' history-substring-search-down"
-zinit light zsh-users/zsh-history-substring-search
-
+# Up/Down search history by prefix (keys bound in keys.zsh)
 zinit ice wait"0" lucid
-zinit light joshskidmore/zsh-fzf-history-search
+zinit light zsh-users/zsh-history-substring-search
 
 zinit ice wait"0" lucid
 zinit light hlissner/zsh-autopair
@@ -143,14 +152,9 @@ function zvm_after_init() {
   # Restore fzf bindings (Ctrl+R, Ctrl+T, Alt+C) that vi-mode overwrote
   local fzf_cache="$HOME/.cache/zsh/fzf-init.zsh"
   [[ -f "$fzf_cache" ]] && source "$fzf_cache"
-  # Restore history-substring-search arrow bindings
-  bindkey '^[[A' history-substring-search-up   2>/dev/null
-  bindkey '^[[B' history-substring-search-down 2>/dev/null
-  # Let backspace delete freely in insert mode. The vi default
-  # (vi-backward-delete-char) stops at the point insert mode began, so you
-  # can't backspace over a paste — this removes that wall.
-  bindkey -M viins '^?' backward-delete-char
-  bindkey -M viins '^H' backward-delete-char
+  # Tab → fzf-tab again (ZVM rebinds ^I), then this config's own keys
+  (( $+functions[enable-fzf-tab] )) && enable-fzf-tab
+  _dotnix_keys   # keys.zsh
 }
 
 # QoL: shows alias hint when you type a long-form command that has an alias

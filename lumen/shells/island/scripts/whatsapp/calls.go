@@ -272,7 +272,10 @@ func askAgain() {
 	if cli == nil {
 		return
 	}
-	rows, err := db.Query(`SELECT chat, id, sender, me FROM msgs WHERE kind IN ('waiting', 'unsupported') AND ts > ? ORDER BY ts DESC LIMIT 30`, time.Now().Add(-14*24*time.Hour).Unix())
+	// (And a place, poll or contact kept as a line only, before those were cards: sent again, it becomes one.)
+	rows, err := db.Query(`SELECT chat, id, sender, me FROM msgs WHERE kind IN ('waiting', 'unsupported') AND ts > ?
+		OR kind = 'note' AND raw IS NULL AND (text LIKE '📍%' OR text LIKE '📊%' OR text LIKE '👤%' OR text LIKE '📅%' OR text LIKE '👥%')
+		ORDER BY ts DESC LIMIT 30`, time.Now().Add(-14*24*time.Hour).Unix())
 	if err != nil {
 		return
 	}

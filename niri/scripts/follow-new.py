@@ -26,7 +26,7 @@ import time
 
 SETTLE = 0.6  # seconds a window must stay open before we jump to it
 GRACE = 20.0  # seconds after login with no jumping
-NO_FOLLOW = {"dev.dotnix.claude-pane"}
+NO_FOLLOW = {"dev.dotnix.claude-pane", "at.yrlf.wl_mirror"}   # the mirror opens on the big screen: stay here
 
 START = time.monotonic()
 lock = threading.Lock()

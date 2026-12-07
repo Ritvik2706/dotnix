@@ -1,0 +1,16 @@
+#! /bin/sh
+# dotnix/grub: the firmware (BIOS/UEFI setup) entry, with a --class so the
+# lumen theme gives it an icon. Replaces the stock 30_uefi-firmware, which
+# install.sh turns off (a grub package upgrade turns it back on: re-run
+# install.sh config).
+set -e
+cat << 'CFG'
+if [ "$grub_platform" = "efi" ]; then
+	fwsetup --is-supported
+	if [ "$?" = 0 ]; then
+		menuentry 'Firmware Settings' --class firmware $menuentry_id_option 'uefi-firmware' {
+			fwsetup
+		}
+	fi
+fi
+CFG

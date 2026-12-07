@@ -1,0 +1,175 @@
+// Instagram's stories, played over the chat view (stories.luau tells it what): one person's,
+// part after part, as the app plays them. The story grows out of the card to its full height,
+// 9:16 with round corners; its own picture, tiny and drawn over the whole card, is the soft
+// light around it (Apple Music's lyrics, the iOS app switcher's neighbours): the people before
+// and after peek at its sides. Pills along its top fill as each part plays; its face, name and
+// how long ago under them, and "Private" while they aren't told. At its foot a capsule to reply
+// in, and a heart. A press on its right two thirds goes on, on its left third goes back; held
+// down, it waits (as a finger on the phone's); a press outside it closes it.
+part Stories {
+    prop igst = 0 ~shape
+    follow igst = if(ig_st and app == wa, 1, 0)
+    //  How far through a picture (degrees, a turn a part: `spin` stops while paused, replying or loading).
+    prop igsp = 0
+    spin igsp by if(ig_st and not ig_st_paused and not ig_st_video and not ig_st_load and not ig_st_reply and not expanded, 360 / max(1, ig_st_dur), 0)
+    on change ig_st_seq { igsp: 0 ~1ms }
+    let igp = if(ig_st_video, clamp(vid.position / max(0.1, vid.length), 0, 1), clamp(igsp / 360, 0, 1))
+    on change vid.ended while ig_st and ig_st_video and vid.ended { emit ig_st_ended }
+    prop igrp = 0 ~200ms          // the reply field taking the keys
+    follow igrp = if(ig_st_reply, 1, 0)
+    prop iglk = 0 ~spring(260, 18) // a like: the heart swells once
+    follow iglk = if(ig_st_liked, 1, 0)
+
+    group {
+        show: igst > 0.01
+        opacity: smooth(0, 0.6, igst)
+        let ss_fh = wah - 28                         // the story: the card's height, less a margin
+        let ss_fw = ss_fh * 9 / 16
+        let ss_fcx = (ax0 + axr) / 2
+        let ss_fx = ss_fcx - ss_fw / 2
+        let ss_fy = 14
+        //  A picture of another shape sits fitted in the frame, on black.
+        let ss_fk = min(ss_fw / max(1, ig_st_w), ss_fh / max(1, ig_st_h))
+        let ss_iw = ig_st_w * ss_fk
+        let ss_ih = ig_st_h * ss_fk
+        let ss_aw = axr - ax0 + 120
+
+        //  Its own light, all over the card, under a veil: the frame stands out of it.
+        group {
+            clip box { from: ax0, 0; size: axr - ax0, wah }
+            box { from: ax0, 0; size: axr - ax0, wah; color: #000000 }
+            image ig_st_amb { at: ax0 - 60, wah / 2 - ss_aw * 8 / 9; size: ss_aw, ss_aw * 16 / 9; opacity: 90% }
+            box { from: ax0, 0; size: axr - ax0, wah; color: #000000; opacity: 38% }
+        }
+        zone box igst_out { from: ax0, 0; size: axr - ax0, wah; label: "Close the story"; active: ig_st }
+        on press igst_out { emit ig_st_close }
+
+        //  The people before and after: their faces, small and dim, at its sides.
+        group {
+            opacity: 0.55 * smooth(0.5, 1, igst)
+            group {
+                show: ig_st_has_prev
+                zone ellipse igst_pz { at: ss_fx - 84, wah / 2; radius: 34; cursor: pointer; label: "Previous person"; active: ig_st and ig_st_has_prev }
+                group {
+                    clip ellipse { at: ss_fx - 84, wah / 2; radius: 30 }
+                    image ig_st_prev { at: ss_fx - 114, wah / 2 - 30; size: 60, 60 }
+                }
+                ellipse { at: ss_fx - 84, wah / 2; radius: 30; stroke: 1; color: #ffffff; opacity: 30% + 30% * igst_pz.hover }
+                on press igst_pz { emit ig_st_step(-2) }
+            }
+            group {
+                show: ig_st_has_next
+                zone ellipse igst_nz { at: ss_fx + ss_fw + 84, wah / 2; radius: 34; cursor: pointer; label: "Next person"; active: ig_st and ig_st_has_next }
+                group {
+                    clip ellipse { at: ss_fx + ss_fw + 84, wah / 2; radius: 30 }
+                    image ig_st_next { at: ss_fx + ss_fw + 54, wah / 2 - 30; size: 60, 60 }
+                }
+                ellipse { at: ss_fx + ss_fw + 84, wah / 2; radius: 30; stroke: 1; color: #ffffff; opacity: 30% + 30% * igst_nz.hover }
+                on press igst_nz { emit ig_st_step(2) }
+            }
+        }
+
+        //  The story itself, growing out of the card.
+        group {
+            pivot: ss_fcx, ss_fy + ss_fh / 2
+            scale: 0.9 + 0.1 * igst
+            body {
+                color: #000000; shadow: 0, 14, 44, 50%
+                box { from: ss_fx, ss_fy; size: ss_fw, ss_fh; corner: 18 continuous }
+            }
+            group {
+                clip box { from: ss_fx, ss_fy; size: ss_fw, ss_fh; corner: 18 continuous }
+                image ig_st_img { at: ss_fcx - ss_iw / 2, ss_fy + ss_fh / 2 - ss_ih / 2; size: ss_iw, ss_ih }
+                image ig_st_vid { at: ss_fcx - ss_iw / 2, ss_fy + ss_fh / 2 - ss_ih / 2; size: ss_iw, ss_ih; show: ig_st_video }
+                //  Its top and foot darkened a little: the pills, the name and the field read on any picture.
+                group {
+                    clip feather 44 box { from: ss_fx - 100, ss_fy - 200; size: ss_fw + 200, 290 }
+                    box { from: ss_fx, ss_fy; size: ss_fw, 100; color: #000000; opacity: 42% }
+                }
+                group {
+                    clip feather 44 box { from: ss_fx - 100, ss_fy + ss_fh - 90; size: ss_fw + 200, 290 }
+                    box { from: ss_fx, ss_fy + ss_fh - 100; size: ss_fw, 100; color: #000000; opacity: 38% }
+                }
+            }
+            box { from: ss_fx + 0.5, ss_fy + 0.5; size: ss_fw - 1, ss_fh - 1; corner: 17.5 continuous; stroke: 0.7; color: #ffffff; opacity: 14% }
+
+            //  On its way: a quiet ring turning in its middle.
+            prop igld = 0
+            spin igld by if(ig_st_load and ig_st, 300, 0)
+            arc { at: ss_fcx, ss_fy + ss_fh / 2; radius: 14; span: 270deg; width: 2.2; color: #ffffff; opacity: 80%; rotate: igld * 1deg; show: ig_st_load }
+
+            //  Going on, going back, waiting while held: its right two thirds and its left third.
+            zone box igst_back { from: ss_fx, ss_fy + 70; size: ss_fw / 3, ss_fh - 140; label: "Back"; active: ig_st and not ig_st_reply }
+            zone box igst_fwd { from: ss_fx + ss_fw / 3, ss_fy + 70; size: ss_fw * 2 / 3, ss_fh - 140; label: "Next"; active: ig_st and not ig_st_reply }
+            on press igst_back { emit ig_st_hold(1) }
+            on press igst_fwd { emit ig_st_hold(1) }
+            on release igst_back { emit ig_st_hold(-1) }
+            on release igst_fwd { emit ig_st_hold(2) }
+
+            //  The pills: one a part, filled as it plays.
+            let ss_sg = 3
+            let ss_sw = (ss_fw - 24 - ss_sg * (ig_st_n - 1)) / max(1, ig_st_n)
+            repeat i in 0..30 {
+                group {
+                    show: i < ig_st_n
+                    box { from: ss_fx + 12 + i * (ss_sw + ss_sg), ss_fy + 10; size: max(1, ss_sw), 2.6; corner: 1.3 continuous; color: #ffffff; opacity: 32% }
+                    box { from: ss_fx + 12 + i * (ss_sw + ss_sg), ss_fy + 10; size: max(0.1, ss_sw * if(i < ig_st_i, 1, if(i == ig_st_i, igp, 0))), 2.6; corner: 1.3 continuous; color: #ffffff; opacity: 95% }
+                }
+            }
+
+            //  Whose it is, how long ago, and whether they'll know.
+            group {
+                clip ellipse { at: ss_fx + 30, ss_fy + 38; radius: 15 }
+                image ig_st_face { at: ss_fx + 15, ss_fy + 23; size: 30, 30 }
+            }
+            ellipse { at: ss_fx + 30, ss_fy + 38; radius: 15; stroke: 0.8; color: #ffffff; opacity: 35% }
+            text ig_st_name { at: ss_fx + 53, ss_fy + 33; anchor: left center; width: ss_fw - 140; lines: 1; size: 13; weight: 700; family: "SF Pro Display"; color: #ffffff; shadow: 0, 1, 3, 35% }
+            text ig_st_ago { at: ss_fx + 53, ss_fy + 47; anchor: left center; width: ss_fw - 140; lines: 1; size: 10.5; weight: 500; family: "SF Pro Text"; color: #ffffff; opacity: 72%; shadow: 0, 1, 3, 35% }
+            //  Private: a small eye crossed out, and the word.
+            group {
+                opacity: if(ig_private, 1, 0)
+                image ic_eye_x { at: ss_fx + ss_fw - 92, ss_fy + 32; size: 12, 12; tint: #ffffff; opacity: 80% }
+                text "Private" { at: ss_fx + ss_fw - 77, ss_fy + 38; anchor: left center; size: 10.5; weight: 600; family: "SF Pro Text"; color: #ffffff; opacity: 80%; shadow: 0, 1, 3, 35% }
+            }
+            //  Its sound: on or off (m), for videos.
+            zone ellipse igst_snd { at: ss_fx + ss_fw - 106, ss_fy + 38; radius: 12; cursor: pointer; label: "Sound"; active: ig_st and ig_st_video }
+            group {
+                opacity: if(ig_st_video, 1, 0)
+                image ic_speaker_s { at: ss_fx + ss_fw - 113, ss_fy + 31; size: 14, 14; tint: #ffffff; opacity: if(ig_mute, 0, 85%) }
+                image ic_mute_s { at: ss_fx + ss_fw - 113, ss_fy + 31; size: 14, 14; tint: #ffffff; opacity: if(ig_mute, 85%, 0) }
+            }
+            on press igst_snd { emit ig_st_mute }
+            //  Paused, and close.
+            image ic_pause { at: ss_fx + ss_fw / 2 - 9, ss_fy + ss_fh / 2 - 9; size: 18, 18; tint: #ffffff; opacity: if(ig_st_paused and not ig_st_load, 85%, 0) }
+            zone ellipse igst_x { at: ss_fx + ss_fw - 24, ss_fy + 38; radius: 13; cursor: pointer; label: "Close"; active: ig_st }
+            image ic_xmark { at: ss_fx + ss_fw - 31, ss_fy + 31; size: 14, 14; tint: #ffffff; opacity: 85% + 15% * igst_x.hover }
+            on press igst_x { emit ig_st_close }
+
+            //  What went wrong (it expired, it couldn't load), in the middle.
+            text ig_st_note { at: ss_fcx, ss_fy + ss_fh / 2 + 34; anchor: center; width: ss_fw - 40; align: center; lines: 2; size: 12; weight: 600; family: "SF Pro Text"; color: #ffffff; opacity: 85%; shadow: 0, 1, 3, 40% }
+
+            //  At its foot: a capsule to reply in, and a heart. Replying while private says what it means.
+            let ss_ry = ss_fy + ss_fh - 52
+            text "Replying lets them know you watched" {
+                at: ss_fx + 16, ss_ry - 14; anchor: left center; size: 10.5; weight: 600; family: "SF Pro Text"; color: #ffffff
+                opacity: if(ig_private, 85%, 0) * igrp; shadow: 0, 1, 3, 40%
+            }
+            zone box igst_rz { from: ss_fx + 12, ss_ry; size: ss_fw - 70, 38; corner: 19 continuous; cursor: text; label: "Reply"; active: ig_st and not ig_st_reply }
+            on press igst_rz { ig_st_reply = true; focus ig_st_in }
+            body {
+                color: #ffffff; opacity: 12% + 8% * igrp; material: field
+                box { from: ss_fx + 12, ss_ry; size: ss_fw - 70, 38; corner: 19 continuous }
+            }
+            box { from: ss_fx + 12.5, ss_ry + 0.5; size: ss_fw - 71, 37; corner: 18.5 continuous; stroke: 1; color: #ffffff; opacity: 38% + 30% * igrp }
+            input ig_st_in { at: ss_fx + 28, ss_ry + 11; width: ss_fw - 104; size: 13; color: #ffffff; placeholder: "Reply…"; label: "Reply to the story" }
+            zone ellipse igst_hz { at: ss_fx + ss_fw - 33, ss_ry + 19; radius: 18; cursor: pointer; label: "Like"; active: ig_st }
+            group {
+                pivot: ss_fx + ss_fw - 33, ss_ry + 19
+                scale: 1 + 0.25 * iglk * (1 - iglk)  // a swell on the way to liked
+                image ic_heart { at: ss_fx + ss_fw - 43, ss_ry + 9; size: 20, 20; tint: #ffffff; opacity: if(ig_st_liked, 0, 90%) }
+                image ic_heart_f { at: ss_fx + ss_fw - 43, ss_ry + 9; size: 20, 20; tint: coral; opacity: if(ig_st_liked, 100%, 0) }
+            }
+            on press igst_hz { emit ig_st_like }
+        }
+    }
+}

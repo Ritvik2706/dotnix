@@ -1,0 +1,9 @@
+# Flathub apps for this setup — read by fedora/setup.sh (app id, then an
+# optional ~/.config dir to keep using: the flatpak's own config dir is linked
+# to it, so settings from Arch carry over).
+com.usebottles.bottles
+md.obsidian.Obsidian                    obsidian
+com.spotify.Client
+org.localsend.localsend_app
+com.github.PintaProject.Pinta
+dev.vencord.Vesktop                     vesktop

@@ -25,3 +25,6 @@ alias roadtrip='~/github/projects/roadtripltd/.venv/bin/python ~/github/projects
 # Arch's openai-codex package ships a bare binary without the package layout the
 # app-server daemon needs, so run codex in-process
 alias codex='codex --no-daemon'
+
+# lazygit
+alias lg='lazygit'

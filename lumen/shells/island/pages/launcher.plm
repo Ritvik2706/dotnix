@@ -5,6 +5,8 @@
 //     number, Wi-Fi, Bluetooth, lock, sleep, and restart, shut down, log out,
 //     firmware setup, switch compositor, which each ask for a second press;
 //     the Trash, and Empty Trash, which asks too);
+//   · the speakers and microphones by name (or "mic", "input", "output",
+//     "speaker"): Enter switches to it; "sound" opens the Sound page;
 //   · a prefix searches a site in the browser: `yt cats`, `g`, `gh`, `w`, `r`,
 //     `aw`, `aur`, `maps`, `tr`, `npm`, `crates`, `amz`, `ddg` (`?` lists them);
 //   · sums (`= 2*(3+4)`, `12*7`, `sqrt(2)*pi`, `5!`) and smart answers, all copied
@@ -71,6 +73,9 @@ part Launcher {
                 image ic_ext_s { at: 0, 0; size: 16, 16; tint: ink; show: r.sk == 20 or r.sk == 23 }
                 image ic_search { at: 1, 1; size: 14, 14; tint: ink; show: r.sk == 24 }
                 image ic_code_s { at: 0, 0; size: 16, 16; tint: ink; show: r.sk == 22 }
+                image ic_spk_s { at: 0, 0; size: 16, 16; tint: mix(ink, pearl_ink, onk); show: r.sk == 31 or r.sk == 33 }
+                image cc_display { at: 0, 0; size: 16, 16; tint: ink; show: r.sk == 34 }
+                image ic_mic_s { at: 0, 0; size: 16, 16; tint: mix(ink, pearl_ink, onk); show: r.sk == 32 }
             }
             //  A sum: an equals sign.
             text "=" { at: 28, 25; anchor: center; size: 17; weight: 600; family: "SF Pro Display"; color: ink; show: r.sk == 21 }
@@ -109,8 +114,8 @@ part Launcher {
             at: 560, 26; anchor: right center; size: 12; weight: 600; family: "SF Pro Display"
             color: ink; opacity: 55% + 20% * if(r.sel, 1, 0); show: r.kind == 3 and not sw
         }
-        image ic_check { at: 545, 21; size: 10, 10; tint: soft_l; opacity: onk; show: r.kind == 3 and r.sk >= 5 and r.sk <= 7 }
-        image ic_chev { at: 546, 19; size: 14, 14; tint: ink; opacity: 35% + 30% * if(r.sel, 1, 0); show: r.kind == 2 or (r.kind == 3 and (r.sk == 11 or r.sk == 12 or r.sk == 25)) }
+        image ic_check { at: 545, 21; size: 10, 10; tint: soft_l; opacity: onk; show: r.kind == 3 and ((r.sk >= 5 and r.sk <= 7) or r.sk == 31 or r.sk == 32) }
+        image ic_chev { at: 546, 19; size: 14, 14; tint: ink; opacity: 35% + 30% * if(r.sel, 1, 0); show: r.kind == 2 or (r.kind == 3 and (r.sk == 11 or r.sk == 12 or r.sk == 25 or r.sk == 33 or r.sk == 34)) }
 
         on press row { emit launch_pick_row(r.index) }
     }

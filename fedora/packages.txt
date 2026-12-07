@@ -1,0 +1,94 @@
+# Fedora 45 packages for this setup — read by fedora/setup.sh (one or more
+# names per line, # starts a comment). Every name was checked against Fedora's
+# package database (mdapi) for f45 on 2026-12-07; COPR / RPM Fusion ones are
+# marked. A name that's gone later is skipped with a warning, not fatal.
+#
+# Arch → Fedora notes for what's NOT here:
+#   nvidia-open, nvidia-utils, nvidia-prime, linux, linux-headers
+#                     → fedora/eac.sh (Universal Blue's signed kernel + NVIDIA set)
+#   tlp               → not used: it fights power-profiles-daemon; razer-fan.py
+#                       already does the charge limit
+#   ufw               → firewalld (Fedora's default; Workstation zone allows ssh)
+#   paru, pacman-contrib, sbctl, openrazer-meta-git, polychromatic
+#                     → not needed (OpenRazer is gone; razer-fx uses hidraw)
+#   AUR fonts/icons/cursor, brave-origin-bin, claude-desktop
+#                     → carried over as files by prep-arch.sh (fedora/carry.txt)
+#   zen-browser-bin   → carried at the same /opt path (Zen's profile choice is
+#                       keyed on the install path), then left to self-update
+#   claude-code, opencode, openai-codex, sesh, ollama, linux-enable-ir-emitter
+#                     → upstream installers (setup.sh step "tools")
+#   obsidian, spotify-launcher, localsend, pinta, vesktop
+#                     → fedora/flatpaks.txt
+#   automatic-timezoned → not packaged; timezone is set once from the Arch one
+
+# ── base & CLI ───────────────────────────────────────────────────────────────
+zsh tmux neovim vim-enhanced nano git gh lazygit fzf zoxide eza bat ripgrep
+fd-find fastfetch tree yazi                      # yazi: COPR lihaohong/yazi
+zip unzip unrar
+7zip
+man-db openssh wget2-wget jq htop btop gdu nvtop smartmontools ethtool
+exfatprogs ntfs-3g btrfs-progs efibootmgr os-prober
+yt-dlp ImageMagick ghostscript tesseract tesseract-langpack-eng tesseract-langpack-fra
+cloudflared                                      # Cloudflare's own repo
+snapper
+
+# ── build toolchains (lumen, patched niri, island Go helpers) ───────────────
+gcc gcc-c++ clang make cmake meson ninja-build pkgconf-pkg-config
+rust cargo golang nodejs nodejs-npm python3-pip
+# niri (from niri's own Fedora build instructions)
+mesa-libgbm-devel libxkbcommon-devel wayland-devel libinput-devel
+dbus-devel systemd-devel libseat-devel pipewire-devel pango-devel
+cairo-gobject-devel libdisplay-info-devel
+# lumen (links libpam + xkbcommon; mlua builds Luau with a C++ compiler)
+pam-devel
+
+# ── python bits the island / theme / razer scripts import ───────────────────
+python3-cairo python3-dbus python3-gobject python3-numpy python3-pillow
+python3-pyudev python3-evdev python3-pytesseract python3-tkinter
+
+# ── session: niri, Hyprland, lock, login ────────────────────────────────────
+niri xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-portal-gtk
+hyprland hyprlock hypridle hyprpaper hyprpicker hyprsunset uwsm   # COPR lionheartp/Hyprland
+xdg-desktop-portal-hyprland awww gpu-screen-recorder              # COPR lionheartp/Hyprland
+howdy                                            # COPR principis/howdy-beta
+keyd                                             # COPR alternateved/keyd
+sddm sddm-wayland-generic qt6-qtsvg qt6-qtdeclarative qt6-qt5compat
+polkit-kde libnotify
+waybar wofi
+
+# ── wayland desktop tools ───────────────────────────────────────────────────
+ghostty                                          # COPR scottames/ghostty
+kitty
+wl-clipboard xclip wtype grim slurp wf-recorder wl-mirror wlr-randr
+brightnessctl playerctl pavucontrol xhost
+qt5-qtwayland qt6-qtwayland xfce4-settings xdg-utils
+
+# ── audio, bluetooth, network, power ────────────────────────────────────────
+pipewire pipewire-alsa pipewire-pulseaudio pipewire-jack-audio-connection-kit
+pipewire-gstreamer wireplumber alsa-utils alsa-sof-firmware pulseaudio-libs
+bluez bluez-tools
+iwd systemd-networkd
+power-profiles-daemon                            # swapped in for tuned-ppd
+usbmuxd ifuse
+cups cups-pk-helper system-config-printer
+
+# ── graphics & video ────────────────────────────────────────────────────────
+mesa-demos vulkan-tools libva-intel-media-driver libva-nvidia-driver
+mpv obs-studio ffmpegthumbnailer
+mangohud gamemode steam steam-devices            # steam: RPM Fusion nonfree
+
+# ── apps ────────────────────────────────────────────────────────────────────
+firefox dolphin Thunar thunar-volman tumbler gvfs file-roller
+zathura zathura-pdf-mupdf zathura-cb zathura-djvu poppler-glib libgsf
+libreoffice xournalpp nomacs audacity qbittorrent
+java-25-openjdk                                  # Arch had jre21; 21 isn't in f45
+
+# ── fonts in Fedora's repos (the AUR ones come from carry.txt) ──────────────
+google-noto-sans-fonts google-noto-serif-fonts google-noto-color-emoji-fonts
+dejavu-sans-fonts dejavu-sans-mono-fonts dejavu-serif-fonts
+liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts
+jetbrains-mono-fonts
+
+# ── Secure Boot / signed kernel tooling (fedora/eac.sh) ─────────────────────
+mokutil sbsigntools skopeo podman grubby tpm2-tools openssl
+dnf5-plugins libdnf5-plugin-actions

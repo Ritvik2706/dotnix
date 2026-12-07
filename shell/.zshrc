@@ -7,7 +7,9 @@ _zsh_dir="$(dirname "$(readlink -f "${HOME}/.zshrc")")/zsh"
 # can branch on it. Set before sourcing modules so functions.zsh can use it.
 [[ "$(uname -r)" == *microsoft* ]] && export IS_WSL=1
 
+source "$_zsh_dir/options.zsh"
 source "$_zsh_dir/plugins.zsh"
+source "$_zsh_dir/keys.zsh"
 source "$_zsh_dir/exports.zsh"
 source "$_zsh_dir/history.zsh"
 source "$_zsh_dir/completions.zsh"

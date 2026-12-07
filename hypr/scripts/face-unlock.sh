@@ -62,8 +62,12 @@ LOCK_WAIT_SECS=10                 # how long `run` waits for the lock to engage
 REARM_FRESH_SECS=5                # a rearm older than this is ignored at start
 
 # ── paths ─────────────────────────────────────────────────────────────────
-COMPARE=/usr/lib/howdy/compare.py
-HOWDY_CONF=/etc/howdy/config.ini
+# Where howdy lives differs: Arch's howdy-git /usr/lib/howdy, Fedora's COPR
+# /usr/lib64/... (system/distro.sh finds it).
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../system/distro.sh"
+howdy_paths || true
+COMPARE=${HOWDY_COMPARE:-/usr/lib/howdy/compare.py}
+PYTHON=$(python_bin)
 FACE_UNIT=hyprlock-face.service
 LOCK_UNIT=hyprlock.service
 USER=${USER:-$(id -un)}
@@ -203,7 +207,7 @@ scan() {
     t=$(sed -nE 's/^[[:space:]]*timeout[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$HOWDY_CONF" 2>/dev/null | head -1)
     timeout -k 2 $(( ${t:-5} + 10 )) \
         /usr/bin/env -i PATH=/var/empty HOME="$HOME" USER="$USER" LANG="${LANG:-C.UTF-8}" \
-        /usr/bin/python "$COMPARE" "$USER"
+        "${PYTHON:-/usr/bin/python3}" "$COMPARE" "$USER"
 }
 
 unlock() {

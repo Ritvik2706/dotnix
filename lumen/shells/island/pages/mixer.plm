@@ -1,9 +1,10 @@
 // The mixer: where the sound goes (a pill per output, the one in use lit),
+// where it listens (a pill per microphone, under them),
 // then the output's own volume and each application's, as iOS sliders: a
 // pressed-in track filling with white glass. Press or drag to set; the
 // speaker bead mutes.
 part Mixer {
-    component OutPill(r: record) {
+    component OutPill(r: record, inp: bool) {
         size: 114, 34
         zone box o { from: 0, 0; size: 114, 34; corner: 17 continuous; cursor: pointer; label: "{r.name}"; selected: r.on }
         body {
@@ -11,9 +12,11 @@ part Mixer {
             material: control; opacity: lgc_fill + 10% * r.on
             box { from: 0, 0; size: 114, 34; corner: 17 continuous }
         }
-        ellipse { at: 15, 17; radius: 3; color: tint_ink; opacity: if(r.on, 100%, 0) }
+        ellipse { at: 15, 17; radius: 3; color: tint_ink; opacity: if(r.on, 100%, 0); show: not inp }
+        image ic_mic_s { at: 9, 11; size: 12, 12; tint: if(r.on, tint_ink, ink); opacity: if(r.on, 100%, 60%); show: inp }
         text r.name { at: 25, 17; anchor: left center; width: 82; lines: 1; size: 11.5; weight: 600; family: "SF Pro Display"; color: ink; opacity: if(r.on, 100%, 70%) }
-        on press o { emit mix_out(r.index) }
+        on press o while not inp { emit mix_out(r.index) }
+        on press o while inp { emit mix_in(r.index) }
     }
 
     //  One row: its name and what it plays, the slider, the mute bead.
@@ -67,25 +70,29 @@ part Mixer {
 
         row {
             at: ex0 + 16, 88; gap: 5
-            for r in outs { OutPill(r) }
+            for r in outs { OutPill(r, false) }
+        }
+        row {
+            at: ex0 + 16, 127; gap: 5
+            for r in ins { OutPill(r, true) }
         }
         column {
-            at: ex0 + 16, 136; gap: 0
+            at: ex0 + 16, 136 + mix_in_h; gap: 0
             MixRow("Output", "", audio.volume, audio.muted, -1, 0)
             for r in mixapps { MixRow(r.name, r.title, r.volume, r.muted, r.index, 22) }
         }
         //  Each app's icon (WhiteSur, like the rest), beside its name.
         column {
-            at: ex0 + 16, 182; gap: 0
+            at: ex0 + 16, 182 + mix_in_h; gap: 0
             for r in mixapps { group { size: 20, 46; image r.icon { at: 2, 3; size: 16, 16 } } }
         }
-        zone box mix_list { from: ex0 + 16, 182; size: 352, 46 * mixapps.count; label: "Applications"; active: mixapps.count > 0 }
+        zone box mix_list { from: ex0 + 16, 182 + mix_in_h; size: 352, 46 * mixapps.count; label: "Applications"; active: mixapps.count > 0 }
         text "{mix_more} more · scroll" {
-            at: ex0 + 192, 182 + 46 * mixapps.count + 4; anchor: center; size: 10.5; weight: 600; family: "SF Pro Display"
+            at: ex0 + 192, 182 + mix_in_h + 46 * mixapps.count + 4; anchor: center; size: 10.5; weight: 600; family: "SF Pro Display"
             color: tint_ink; opacity: if(mix_more > 0, 90%, 0)
         }
         text "Nothing else is playing" {
-            at: ex0 + 20, 196; anchor: left center; size: 11.5; weight: 500; family: "SF Pro Display"
+            at: ex0 + 20, 196 + mix_in_h; anchor: left center; size: 11.5; weight: 500; family: "SF Pro Display"
             color: ink; opacity: 42%; show: mixapps.count == 0
         }
     }

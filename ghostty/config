@@ -225,6 +225,12 @@ quick-terminal-animation-duration = 0.08
 # quick-terminal-animation-duration = 0
 
 keybind = super+i=inspector:toggle
+
+# Ctrl+Backspace deletes a word everywhere (zsh, nvim insert, Claude Code).
+# By default it sends ^H, which tmux's vim-tmux-navigator takes as C-h and
+# moves to the left pane instead; ^W is what every line editor reads as
+# "delete word back".
+keybind = ctrl+backspace=text:\x17
 keybind = super+r=reload_config
 
 # This doesn't work when in tmux, if outside tmux the regular ctrl+l works
@@ -343,6 +349,9 @@ background-blur = false
 # on. A value outside of the range 0.15 to 1 will be clamped to the nearest
 # valid value.
 unfocused-split-opacity = 0.7
+
+# Hide the mouse pointer while typing; it comes back when the mouse moves
+mouse-hide-while-typing = true
 
 # Scrollback buffer size to approximate Kitty's 2000 lines setting
 scrollback-limit = 1000000

@@ -1,5 +1,5 @@
 // The Controls page: the card's second Control Center page, under the home
-// one (the dots in the header, or the wheel, go between them). Nineteen
+// one (the dots in the header, or the wheel, go between them). Twenty
 // round buttons of glass with their names under them, as iOS draws its
 // controls: what opens something on top, what switches something below.
 // Lit, a button fills with the island's soft tint; recording, with coral.
@@ -41,6 +41,7 @@ part Controls {
             image cc_tune { at: 0, 0; size: 20, 20; tint: mix(ink, pearl_ink, k); opacity: 90%; show: glyph == 17 }
             image cc_drive { at: 0, 0; size: 20, 20; tint: mix(ink, pearl_ink, k); opacity: 90%; show: glyph == 18 }
             image cc_activity { at: 0, 0; size: 20, 20; tint: mix(ink, pearl_ink, k); opacity: 90%; show: glyph == 19 }
+            image cc_display { at: 0, 0; size: 20, 20; tint: mix(ink, pearl_ink, k); opacity: 90%; show: glyph == 20 }
         }
         //  Its name; recording says Stop, the power button says which mode it is in.
         text pick(if(glyph == 7 and lit, 1, if(glyph == 12, if(profile == saver, 2, if(profile == performance, 4, 3)), if(glyph == 11 and lit, 5, 0))), name, "Stop", "Power Saver", "Balanced", "Performance", awake_left) {
@@ -76,6 +77,7 @@ part Controls {
             Control(17, gl_dirty, open_gtune, "Glass")
             Control(18, false, stor_open, "Storage")
             Control(19, false, act_open, "Activity")
+            Control(20, disp_ext, disp_open, "Displays")   // lit while a TV or projector is plugged in
         }
     }
 

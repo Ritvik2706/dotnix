@@ -32,7 +32,11 @@ import tempfile
 import time
 
 HOME = os.path.expanduser("~")
-PKG = "/var/cache/pacman/pkg"
+# Arch (pacman) or Fedora (dnf): the package cache and unused-package steps differ.
+PACMAN = shutil.which("pacman")
+DNF = None if PACMAN else shutil.which("dnf")
+PKG = "/var/cache/pacman/pkg" if not DNF else "/var/cache/libdnf5"
+PKG_TOOL = "dnf" if DNF else "pacman"
 SNAP = "/.snapshots"
 JOURNAL = "/var/log/journal"
 COREDUMP = "/var/lib/systemd/coredump"
@@ -183,7 +187,7 @@ def categories():
         ("caches", "Caches", "~/.cache — apps rebuild these", ORANGE, caches),
         ("trash", "Trash", "Deleted, not emptied", PINK, trash),
         ("downloads", "Downloads", "~/Downloads", YELLOW, downloads),
-        ("pkg", "Package cache", "Old pacman downloads", INDIGO, pkg),
+        ("pkg", "Package cache", f"Old {PKG_TOOL} downloads", INDIGO, pkg),
         ("system", "System", "Installed programs (/usr, /opt)", BROWN, system),
         ("logs", "Logs & system data", "/var", GREY, logs),
     ]
@@ -194,7 +198,13 @@ def categories():
 
 def pkg_removable():
     """Cached package files past the newest two of each installed package, and every
-    file of packages no longer installed (paccache -rk2 + -ruk0, without needing it)."""
+    file of packages no longer installed (paccache -rk2 + -ruk0, without needing it).
+    dnf: every downloaded .rpm left in its cache (dnf needs none of them after installing)."""
+    if DNF:
+        drop = []
+        for root, _, files in os.walk(PKG):
+            drop += [os.path.join(root, f) for f in files if f.endswith(".rpm")]
+        return drop, sum(size_of(p) for p in drop)
     try:
         names = os.listdir(PKG)
     except OSError:
@@ -226,6 +236,15 @@ def pkg_removable():
 
 
 def orphans():
+    if DNF:
+        r = subprocess.run(["dnf", "-q", "repoquery", "--installed", "--unneeded", "--queryformat", "%{name} %{installsize}\n"],
+                           capture_output=True, text=True)
+        sizes = {}
+        for line in r.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and re.fullmatch(r"[A-Za-z0-9@._+-]+", parts[0]) and parts[1].isdigit():
+                sizes[parts[0]] = int(parts[1])
+        return list(sizes), sizes
     r = subprocess.run(["pacman", "-Qdtq"], capture_output=True, text=True)
     names = [n for n in r.stdout.split() if re.fullmatch(r"[A-Za-z0-9@._+-]+", n)]
     sizes = {}
@@ -400,7 +419,9 @@ def details(cid):
     elif cid == "pkg":
         drop, b = pkg_removable()
         title = "Old package files"
-        about = ("Pacman keeps every version it ever downloaded. This keeps the newest two of each "
+        about = ("dnf leaves downloaded packages in its cache. None are needed once installed; "
+                 "this removes them. Asks for your password." if DNF else
+                 "Pacman keeps every version it ever downloaded. This keeps the newest two of each "
                  "installed package (enough to roll back once) and removes the rest, plus files of "
                  "packages you no longer have. Asks for your password.")
         lines = [f"{human(size_of(p)):>9}   {os.path.basename(p)}" for p in sorted(drop, key=lambda p: -size_of(p))[:40] if not p.endswith(".sig")]
@@ -427,7 +448,8 @@ def details(cid):
         names, sizes = orphans()
         title = "Unused packages"
         about = ("Packages installed only as a dependency of something you've since removed. "
-                 "Check the list: if you use one directly, keep it (pacman -D --asexplicit NAME). Asks for your password.")
+                 + ("Check the list: if you use one directly, keep it (sudo dnf mark user NAME). Asks for your password." if DNF else
+                  "Check the list: if you use one directly, keep it (pacman -D --asexplicit NAME). Asks for your password."))
         lines = [f"{human(sizes.get(n, 0)):>9}   {n}" for n in sorted(names, key=lambda n: -sizes.get(n, 0))]
         button = "Remove packages"
     elif cid == "journal":
@@ -499,6 +521,8 @@ def clean(cid):
         for p, _, _ in items:
             subprocess.run(["gio", "trash", p], capture_output=True)
         msg = f"Moved {len(items)} to the Trash"
+    elif cid == "pkg" and DNF:
+        as_root("dnf clean packages")
     elif cid == "pkg":
         drop, _ = pkg_removable()
         drop = [p for p in drop if os.path.dirname(p) == PKG]
@@ -518,7 +542,10 @@ def clean(cid):
     elif cid == "orphans":
         names, _ = orphans()
         if names:
-            as_root('pacman -Rns --noconfirm -- "$@"', *names)
+            if DNF:
+                as_root('dnf remove -y -- "$@"', *names)
+            else:
+                as_root('pacman -Rns --noconfirm -- "$@"', *names)
     elif cid == "journal":
         as_root("journalctl --vacuum-size=200M")
     elif cid == "cores":

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# dotnix — bootstrap for a fresh Arch install (native or WSL).
+# dotnix — bootstrap for a fresh Arch install (native or WSL). On Fedora, run
+# fedora/setup.sh instead (it uses this for the symlinks).
 #
 # Symlinks ALL configs into place every run (so a config is ready even before
 # its program is installed). Package installation is tiered:
@@ -170,7 +171,11 @@ select_groups() {
 
 run_packages() {
   if ((!HAVE_PACMAN)); then
-    warn "pacman not found — not an Arch system; skipping package install."
+    if command -v dnf &>/dev/null; then
+      warn "Fedora: packages, repos and system setup are fedora/setup.sh's job — run that (it calls this for the symlinks)."
+    else
+      warn "pacman not found — not an Arch system; skipping package install."
+    fi
     return 0
   fi
 

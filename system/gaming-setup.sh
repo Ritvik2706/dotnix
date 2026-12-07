@@ -20,6 +20,11 @@ CONF
 echo 'kernel.split_lock_mitigate = 0' >/etc/sysctl.d/90-gaming.conf
 sysctl -q -p /etc/sysctl.d/90-gaming.conf
 
-systemctl enable --now nvidia-powerd
+# (Arch: nvidia-utils; Fedora: the signed NVIDIA set from fedora/eac.sh)
+if systemctl cat nvidia-powerd.service >/dev/null 2>&1; then
+	systemctl enable --now nvidia-powerd
+else
+	echo "nvidia-powerd not installed yet (NVIDIA driver missing?) — re-run this after the driver is in"
+fi
 
 echo "done: ntsync loaded; zram 8 GiB from the next reboot; split-lock off; nvidia-powerd running"

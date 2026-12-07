@@ -2833,6 +2833,8 @@ S.show_in_files = function(path)
     go(parent_of(path) or HOME, path)
     if not wanted() then fact.fnd_win = true end
 end
+-- WhatsApp's "Show" on something it saved.
+if sh.wa_hook then sh.wa_hook.show_in_files = S.show_in_files end
 
 return S
 end

@@ -9,6 +9,9 @@
 #      last time is skipped until it is rebuilt.
 #   2. It is watched for its first STARTUP_SECS: dying in that window counts as
 #      a crash, and stock niri takes over in the same login.
+#   0. Which GPU it renders on (gpu.sh pick): NVIDIA while a TV or projector
+#      is plugged in, Intel otherwise. Dying while starting on NVIDIA puts
+#      Intel back and starts over (the build is not blamed for it).
 #   3. Stock niri (/usr/bin/niri): first the wallpaper theme is rewritten
 #      without the patched-only glass keys (which stock niri would reject,
 #      dropping the whole config: no keybinds), then, inside the session,
@@ -35,6 +38,8 @@ mkdir -p "$STATE"
 
 log() { systemd-cat -t niri-launch -p info echo "$*" 2>/dev/null || true; }
 
+GPU=$("$HERE/gpu.sh" pick 2>/dev/null || echo intel)
+
 usable() { # usable BIN -> 0, or prints why not
 	[[ -e $STATE/crashed && $(<"$STATE/crashed") == "$(stat -c %Y "$1" 2>/dev/null)" ]] \
 		&& { echo "it crashed while starting last time"; return 1; }
@@ -58,6 +63,7 @@ for bin in "$PATCHED" "$PATCHED.prev"; do
 			# same check the pacman hook runs (an update made while no session
 			# was up, e.g. from a TTY, is caught here).
 			rm -f "$STATE/crashed"
+			[[ $GPU == nvidia ]] && "$HERE/gpu.sh" ok
 			[[ -n ${NIRI_LAUNCH_NO_FIX:-} ]] || systemd-run --user --quiet --collect --on-active=60 \
 				--unit="niri-patched-login-$$" "$TOOL" auto >/dev/null 2>&1
 			wait "$child"
@@ -67,6 +73,11 @@ for bin in "$PATCHED" "$PATCHED.prev"; do
 		trap - TERM INT HUP
 		# A clean quit right away (a compositor switch) is not a crash.
 		((rc == 0)) && exit 0
+		# On NVIDIA: the GPU, not the build, may be what failed. Intel, and again.
+		if [[ $GPU == nvidia ]]; then
+			log "$bin died while starting on NVIDIA (exit $rc); starting over on Intel"
+			NIRI_GPU_FORCE=intel exec "${BASH_SOURCE[0]}"
+		fi
 		log "$bin died while starting (exit $rc)"
 		stat -c %Y "$bin" >"$STATE/crashed" 2>/dev/null
 		why="it crashed while starting (exit $rc)"
@@ -77,6 +88,7 @@ done
 
 # ── stock niri ───────────────────────────────────────────────────────────
 log "falling back to stock niri: $why"
+NIRI_GPU_FORCE=intel "$HERE/gpu.sh" pick >/dev/null 2>&1   # the safe one, for the last resort
 if ! "$STOCK" validate -c "$CONFIG" >/dev/null 2>&1; then
 	# The theme as it was last applied, minus what only the patched niri knows.
 	src=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"])' \

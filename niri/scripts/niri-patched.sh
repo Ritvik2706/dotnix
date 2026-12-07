@@ -4,12 +4,12 @@
 #
 #   niri-patched.sh check [BIN]   is BIN (default: the installed patched build)
 #                                 able to start with this config? prints why not
-#   niri-patched.sh auto          what the pacman hook and the launcher run:
+#   niri-patched.sh auto          what the package hook and the launcher run:
 #                                 nothing if all is well; rebuild when a library
 #                                 update broke the binary; re-apply the patches
-#                                 onto a newer niri when Arch shipped one
+#                                 onto a newer niri when the distro shipped one
 #   niri-patched.sh build         rebuild the patches as they are, install
-#   niri-patched.sh update        re-apply the patches onto the niri Arch ships
+#   niri-patched.sh update        re-apply the patches onto the niri the distro ships
 #   niri-patched.sh fallback WHY  (from niri-launch.sh, inside a stock-niri
 #                                 session) say so, then `auto`
 #
@@ -60,8 +60,10 @@ check() { # check BIN -> prints the problem, returns 1
 }
 
 base_tag() { git -C "$SRC" describe --tags --abbrev=0 "$BRANCH" 2>/dev/null; }
-# The niri release Arch has installed, as an upstream tag (26.04-1 -> v26.04).
-arch_tag() { local v; v=$(pacman -Q niri 2>/dev/null | awk '{print $2}') || return 1; v=${v%-*}; v=${v#*:}; echo "v$v"; }
+# The niri release the distro has installed, as an upstream tag (Arch 26.04-1,
+# Fedora 26.04-1.fc45 -> v26.04). See system/distro.sh.
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../system/distro.sh"
+arch_tag() { local v; v=$(pkg_version niri) || return 1; echo "v$v"; }
 
 # ── build & install ───────────────────────────────────────────────────────
 # cargo build in DIR, verify the result, install it atomically.

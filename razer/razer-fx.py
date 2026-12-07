@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Layered software lighting effects for Razer devices via OpenRazer.
+"""Layered software lighting effects for the Blade's keyboard, over hidraw.
 
 Hardware runs only one effect at a time; this renders frames on the CPU and
 streams them to the per-key matrix, compositing a stack of layers (bottom ->
@@ -25,6 +25,9 @@ sleeps with no timer at all. It is woken only by events: a key press, the
 lid switch, a power-supply change (udev), a signal — SIGHUP means "the
 wallpaper changed" (wallpaper-theme.py sends it). So a still stack costs
 nothing between keystrokes. Stop with Ctrl-C (restores the keyboard to off).
+
+Frames go straight to the keyboard through bladehid.py (no OpenRazer daemon or
+kernel module), so this works on any kernel, the signed EAC one included.
 """
 import os
 import sys
@@ -34,7 +37,8 @@ import argparse
 import threading
 import numpy as np
 
-from openrazer.client import DeviceManager
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import bladehid  # noqa: E402
 
 LID_STATE = "/proc/acpi/button/lid/LID0/state"
 AC_ONLINE = "/sys/class/power_supply/AC0/online"
@@ -313,23 +317,48 @@ def make_starlight(rate=5.0, life=2.8, color=None):
     return animated(layer)
 
 
+# evdev keycode -> (row, col), copied from OpenRazer's keyboard tables
+# (openrazer_daemon.keyboard EVENT_MAPPING + KEY_MAPPING) so the daemon isn't
+# needed. Cells outside the 6x16 matrix are ignored at runtime.
+KEYCODE_CELLS = {
+    1: (0, 1), 2: (1, 2), 3: (1, 3), 4: (1, 4), 5: (1, 5), 6: (1, 6), 7: (1, 7),
+    8: (1, 8), 9: (1, 9), 10: (1, 10), 11: (1, 11), 12: (1, 12), 13: (1, 13),
+    14: (1, 14), 15: (2, 1), 16: (2, 2), 17: (2, 3), 18: (2, 4), 19: (2, 5),
+    20: (2, 6), 21: (2, 7), 22: (2, 8), 23: (2, 9), 24: (2, 10), 25: (2, 11),
+    26: (2, 12), 27: (2, 13), 28: (3, 14), 29: (5, 1), 30: (3, 2), 31: (3, 3),
+    32: (3, 4), 33: (3, 5), 34: (3, 6), 35: (3, 7), 36: (3, 8), 37: (3, 9),
+    38: (3, 10), 39: (3, 11), 40: (3, 12), 41: (1, 1), 42: (4, 1), 43: (3, 13),
+    44: (4, 3), 45: (4, 4), 46: (4, 5), 47: (4, 6), 48: (4, 7), 49: (4, 8), 50: (4, 9),
+    51: (4, 10), 52: (4, 11), 53: (4, 12), 54: (4, 14), 55: (1, 20), 56: (5, 3),
+    57: (5, 7), 58: (3, 1), 59: (0, 3), 60: (0, 4), 61: (0, 5), 62: (0, 6), 63: (0, 7),
+    64: (0, 8), 65: (0, 9), 66: (0, 10), 67: (0, 11), 68: (0, 12), 69: (1, 18),
+    70: (0, 16), 71: (2, 18), 72: (2, 19), 73: (2, 20), 74: (1, 21), 75: (3, 18),
+    76: (3, 19), 77: (3, 20), 78: (2, 21), 79: (4, 18), 80: (4, 19), 81: (4, 20),
+    82: (5, 19), 83: (5, 20), 86: (4, 2), 87: (0, 13), 88: (0, 14), 96: (4, 21),
+    97: (5, 14), 98: (1, 19), 99: (0, 15), 100: (5, 11), 102: (1, 16), 103: (4, 16),
+    104: (1, 17), 105: (5, 15), 106: (5, 17), 107: (2, 16), 108: (5, 16), 109: (2, 17),
+    110: (1, 15), 111: (2, 15), 113: (0, 3), 114: (0, 4), 115: (0, 5), 119: (0, 17),
+    125: (5, 2), 127: (5, 13), 163: (0, 9), 164: (0, 8), 165: (0, 7), 183: (1, 0),
+    184: (2, 0), 185: (3, 0), 186: (4, 0), 187: (5, 0), 188: (0, 0), 682: (0, 14),
+    683: (0, 13), 684: (0, 12), 685: (0, 11),
+}
+
+
 def _reactive_keycode_map():
-    """evdev keycode -> (row, col) for this keyboard, reused from OpenRazer."""
-    from openrazer_daemon.keyboard import EVENT_MAPPING, KEY_MAPPING
-    return {code: KEY_MAPPING[name]
-            for code, name in EVENT_MAPPING.items() if name in KEY_MAPPING}
+    """evdev keycode -> (row, col) for this keyboard."""
+    return dict(KEYCODE_CELLS)
 
 
 def make_reactive(color="44FF00", life=3.0):
     """Keys light up when pressed and fade out over `life` seconds. Reads
-    physical key events via evdev and maps them with OpenRazer's key map.
+    physical key events via evdev and maps them with OpenRazer's key table.
     Default colour is Razer green. Transparent where no recent press."""
     import threading
     import glob
     try:
         import evdev
     except ImportError:
-        sys.exit("reactive needs python-evdev: sudo pacman -S python-evdev")
+        sys.exit("reactive needs python-evdev: sudo pacman -S python-evdev (Arch) / sudo dnf install python3-evdev (Fedora)")
 
     rgb_on = np.array([int(color[i:i+2], 16) for i in (0, 2, 4)], dtype=float)
     code_map = _reactive_keycode_map()
@@ -412,6 +441,19 @@ def build_layer(spec):
     return LAYER_FACTORIES[name](arg)
 
 
+def _show(kbd, out, rows, cols):
+    """Send a frame (None = all off). False if the keyboard didn't take it."""
+    if out is None:
+        out = np.zeros((rows, cols, 3), dtype=int)
+    try:
+        kbd.frame(out)
+        return True
+    except bladehid.BladeError as e:
+        print(f"keyboard: {e}", file=sys.stderr, flush=True)
+        kbd.hid.close()
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("layers", nargs="+", help="layers bottom->top, e.g. wave starlight")
@@ -431,11 +473,12 @@ def main():
     except (OSError, ValueError):
         pass
 
-    dm = DeviceManager(); dm.sync_effects = False
-    dev = next((d for d in dm.devices if d.has("lighting_led_matrix")), None)
-    if dev is None:
-        sys.exit("no device with a controllable matrix found")
-    rows, cols = dev.fx.advanced.rows, dev.fx.advanced.cols
+    kbd = bladehid.Keyboard()
+    try:
+        bladehid.control_node()
+    except bladehid.BladeError as e:
+        sys.exit(str(e))
+    rows, cols = kbd.ROWS, kbd.COLS
     R, C = np.meshgrid(np.arange(rows), np.arange(cols), indexing="ij")
     R, C = R.astype(float), C.astype(float)
     # Built once per spec, so a layer in both stacks (reactive) is one
@@ -450,12 +493,11 @@ def main():
 
     ac_layers = stack(args.layers)
     bat_layers = stack(args.battery) if args.battery else ac_layers
-    mtx = dev.fx.advanced.matrix
     _install_signal_pause()
     _watch_events()
     with open(PIDFILE, "w") as f:           # so hypridle can signal us by PID
         f.write(str(os.getpid()))
-    print(f"{dev.name}: {rows}x{cols}, layers={args.layers}, "
+    print(f"Blade keyboard: {rows}x{cols}, layers={args.layers}, "
           f"battery={args.battery or args.layers}, {args.fps:g} fps. "
           f"pid {os.getpid()} -> {PIDFILE}. Ctrl-C to stop.")
 
@@ -470,7 +512,7 @@ def main():
             # has signalled SIGUSR1 (e.g. screen blanked). Resume on open/SIGUSR2.
             if not lid_is_open() or _paused["on"]:
                 if not blanked:
-                    mtx.reset(); dev.fx.advanced.draw(); blanked = True
+                    _show(kbd, None, rows, cols); blanked = True
                     last = None
                 # Lid-open (the lid switch) and SIGUSR2 both wake us.
                 _wake.wait()
@@ -485,11 +527,10 @@ def main():
                 out = out * (1 - a) + rgb * a
             out = np.clip(out, 0, 255).astype(int)
             if last is None or not np.array_equal(out, last):
-                for r in range(rows):
-                    for c in range(cols):
-                        mtx.set(r, c, tuple(out[r, c]))
-                dev.fx.advanced.draw()
-                last = out
+                # A failed send (e.g. mid-resume) leaves `last` stale, so
+                # the frame is simply sent again next time round.
+                if _show(kbd, out, rows, cols):
+                    last = out
                 time.sleep(frame)
             elif any(getattr(l, "animated", False) for l in layers):
                 time.sleep(frame)
@@ -498,7 +539,11 @@ def main():
                 # change or a signal (incl. SIGHUP = new wallpaper).
                 _wake.wait()
     except (KeyboardInterrupt, _Stop):
-        mtx.reset(); dev.fx.advanced.draw(); dev.fx.static(0, 0, 0)
+        _show(kbd, None, rows, cols)
+        try:
+            kbd.static(0, 0, 0)
+        except bladehid.BladeError:
+            pass
         print("\nstopped.")
     finally:
         try:

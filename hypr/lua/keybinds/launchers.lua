@@ -15,7 +15,7 @@ hl.bind(main .. " + Y", hl.dsp.exec_cmd('~/.local/bin/lumen --say island "emit f
 hl.bind(main .. " + SHIFT + P", hl.dsp.exec_cmd('~/.local/bin/lumen --say island "emit pick_color"')) -- the island's colour picker: hyprpicker, its answer shown in the pill
 hl.bind(main .. " + E", hl.dsp.exec_cmd('~/.local/bin/lumen --say island "emit emoji_open"')) -- the island's emoji picker (was: vicinae)
 hl.bind(main .. " + U", hl.dsp.exec_cmd('~/.local/bin/lumen --say island "emit mail_big"')) -- the island's large mail view (was: centre the window, now Super+Ctrl+U)
-hl.bind(main .. " + W", hl.dsp.exec_cmd('~/.local/bin/lumen --say island "emit wa_big"')) -- the island's WhatsApp (was: the special workspace, now Super+X)
+hl.bind(main .. " + W", hl.dsp.exec_cmd('~/.local/bin/lumen --say island "emit chat_wa"')) -- the island's WhatsApp (was: the special workspace, now Super+X)
 
 -- Optional TUI helpers (uncomment if you use them)
 -- hl.bind(main .. " + N", hl.dsp.exec_cmd("kitty -e nmtui"))

@@ -1,0 +1,16 @@
+# AUR packages with no Fedora package: prep-arch.sh packs their installed files
+# (from pacman -Ql) into ~/arch-migration/carry/, and setup.sh unpacks them at
+# the same paths on Fedora. They're plain files (fonts, icons, a cursor theme,
+# self-contained apps), so they work as they are, but nothing updates them:
+# replace one with an upstream package when there is one.
+otf-san-francisco
+ttf-apple-emoji
+ttf-icomoon-feather
+ttf-jetbrains-mono-nerd
+ttf-nerd-fonts-symbols
+ttf-nerd-fonts-symbols-common
+bibata-cursor-theme-bin
+whitesur-icon-theme
+brave-origin-bin
+claude-desktop
+zen-browser-bin       # same /opt path keeps the same Zen profile (installs.ini is keyed on it); setup.sh then lets it self-update

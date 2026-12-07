@@ -1,0 +1,178 @@
+// Displays: the TV or projector on the HDMI port. How it is used (the laptop
+// alone, both side by side, the laptop mirrored, or the big screen alone), its
+// resolution, refresh and scale (each a glass track whose chosen one is the
+// island's Glide lens), where it sits from the laptop, where the
+// sound goes, and two switches: keep awake while it is connected, and open
+// this page when one connects. Everything is done and remembered (per screen)
+// by niri/scripts/display.py; the logic only reads it back.
+part Display {
+    //  One choice on a row's glass track: only its words and where it is pressed. The
+    //  track is one capsule of glass (material control), and the chosen one is shown by
+    //  the row's Glide, the island's lens that slides to it (pages/glide.plm).
+    component DOpt(r: record, w: number, grp: number) {
+        size: w, 34
+        zone box o { from: 0, 0; size: w, 34; corner: 17 continuous; cursor: pointer; label: "{r.label}"; selected: r.on; active: r.ok }
+        prop sel = 0 ~200ms
+        follow sel = if(r.on, 1, 0)
+        text r.label {
+            at: w / 2, 17; anchor: center; width: w - 10; lines: 1; align: center
+            size: 11.5; weight: 600; family: "SF Pro Display"; color: ink
+            opacity: if(r.ok, 58% + 42% * max(sel, 0.6 * o.hover), 28%)
+        }
+        on press o { emit disp_do(grp * 100 + r.index) }
+    }
+
+    //  A row's glass track, `n` places of `w` (2 px in from its ends).
+    component DTrack(n: number, w: number) {
+        size: 0, 0
+        body {
+            material: control
+            box { from: 0, 0; size: 4 + w * n, 34; corner: 17 continuous }
+        }
+    }
+
+    //  A setting's name over its pills.
+    component DHead(name: text) {
+        size: 352, 18
+        text name { at: 4, 8; anchor: left center; size: 11; weight: 600; family: "SF Pro Display"; color: ink; opacity: 50% }
+    }
+
+    //  A switch, as the Wi-Fi and Bluetooth pages draw theirs: a groove that fills
+    //  with softly tinted glass, a knob of white glass that stretches as it slides.
+    component DSwitch(title: text, sub: text, lit: bool, go: number) {
+        size: 352, 38
+        text title { at: 4, 11; anchor: left center; width: 280; lines: 1; size: 12.5; weight: 600; family: "SF Pro Display"; color: ink }
+        text sub { at: 4, 27; anchor: left center; width: 280; lines: 1; size: 11; weight: 500; family: "SF Pro Display"; color: ink; opacity: 50% }
+        prop knob = 0 ~240ms
+        follow knob = if(lit, 1, 0)
+        prop kstretch = 0 ~120ms
+        follow kstretch = clamp(abs(vel(knob)) / 5, 0, 1)
+        zone box s { from: 304, 6; size: 48, 26; corner: 13 continuous; cursor: pointer; label: "{title}"; role: toggle; checked: lit }
+        body {
+            gradient: 304, 6 to 352, 32, mix(shade, mix(#b9bac4, lilac, 0.45), knob), mix(shade, mix(#9d9ea9, sunset, 0.42), knob)
+            glass: 25% * knob; blur: 0%; light: 5%, 3, 13
+            box { from: 304, 6; size: 48, 26; corner: 13 continuous }
+        }
+        body { color: well; opacity: 35% * (1 - knob); box { from: 310, 6; size: 36, 2; corner: 1 continuous } }
+        let kw = 26 + 8 * kstretch + 4 * s.pressed
+        let kh = 20 - 2 * kstretch + 2 * s.pressed
+        body {
+            color: ink; glass: 25%; blur: 0%; light: 6%, 6, 10; shadow: 0, 1, 3, 26%
+            box { at: 320 + 16 * knob, 19; size: kw, kh; corner: kh / 2 continuous }
+        }
+        on press s { emit disp_do(700 + go) }
+    }
+
+    //  Where each setting starts, down the page (disp_h in island.plm adds the same up).
+    //  A row of pills is 18 (its name) + 34 + 10 apart; resolutions may take two rows of 39.
+    let dsp_y_gpu = if(disp_ext, 126, 132)
+    let dsp_y_lay = 188
+    let dsp_y_res = dsp_y_lay + 62
+    let dsp_y_hz = dsp_y_res + 23 + 39 * ceil(disp_res.count / 3)
+    let dsp_y_sc = dsp_y_hz + 62
+    let dsp_y_pos = dsp_y_sc + 62
+    let dsp_y_snd = dsp_y_pos + 62
+    let dsp_y_sw = if(disp_ext, dsp_y_snd + 62, 132 + if(disp_gpu_row, 62, 0))
+
+    group {
+        opacity: smooth(0.4, 1, on_disp)
+        move: 28 * (1 - on_disp), 0
+
+        //  Just its title: no back button (it opens on its own, from a key or a cable; Esc closes it).
+        group {
+            move: ex0 + 16, 44
+            text "Displays" { at: 4, 18; anchor: left center; size: 15; weight: 600; family: "SF Pro Display"; color: ink }
+        }
+
+        //  Which screen, and what it is showing now.
+        group {
+            move: ex0 + 16, 88
+            text pick(if(disp_ext, 1, 0), "No external screen", disp_name) {
+                at: 4, 7; anchor: left center; width: 344; lines: 1; size: 13; weight: 600; family: "SF Pro Display"; color: ink
+            }
+            text pick(if(disp_ext, if(disp_busy, 2, 1), 0), "Plug in a TV or projector: it opens here", disp_sum, "Applying…") {
+                at: 4, 23; anchor: left center; width: 344; lines: 1; size: 11; weight: 500; family: "SF Pro Display"; color: ink; opacity: 50%
+            }
+        }
+
+        //  Graphics: which GPU draws everything. The HDMI port is on NVIDIA; on Intel every
+        //  frame is copied across to it. Changing restarts the desktop (gpu.sh), so the
+        //  first press arms it and says so, the second does it.
+        group {
+            show: disp_gpu_row
+            move: ex0 + 16, dsp_y_gpu
+            text pick(if(disp_gpu_arm, 3, if(disp_gpu_nv, if(disp_ext, 1, 2), 0)),
+                    "Graphics · NVIDIA is smoother on the big screen",
+                    "Graphics · NVIDIA draws everything now",
+                    "Graphics · back to Intel saves battery",
+                    "Press again: the desktop restarts, your windows come back") {
+                at: 4, 8; anchor: left center; width: 344; lines: 1; size: 11; weight: 600; family: "SF Pro Display"
+                color: if(disp_gpu_arm, coral, ink); opacity: if(disp_gpu_arm, 95%, 50%)
+            }
+            group { move: 0, 18; DTrack(2, 174) }
+            Glide(2 + 174 * if(disp_gpu_nv, 1, 0), 20, 174, 30, 15, true, 0)
+            grid { at: 2, 18; columns: 2; width: 348; gap: 0; row: 39; for r in disp_gpu { DOpt(r, 174, 8) } }
+        }
+
+        group {
+            show: disp_ext
+            opacity: if(disp_busy, 70%, 100%)
+            group {
+                move: ex0 + 16, dsp_y_lay
+                DHead("Use")
+                group { move: 0, 18; DTrack(4, 87) }
+                Glide(2 + 87 * disp_i_lay, 20, 87, 30, 15, disp_i_lay >= 0, 0)
+                grid { at: 2, 18; columns: 4; width: 348; gap: 0; row: 39; for r in disp_lay { DOpt(r, 87, 1) } }
+            }
+            //  Resolutions: up to six, two tracks of three; the lens moves between them.
+            group {
+                move: ex0 + 16, dsp_y_res
+                DHead("Resolution")
+                group { move: 0, 18; DTrack(min(3, disp_res.count), 116) }
+                group { move: 0, 57; show: disp_res.count > 3; DTrack(disp_res.count - 3, 116) }
+                Glide(2 + 116 * mod(disp_i_res, 3), 20 + 39 * floor(disp_i_res / 3), 116, 30, 15, disp_i_res >= 0, 0)
+                grid { at: 2, 18; columns: 3; width: 348; gap: 0; row: 39; for r in disp_res { DOpt(r, 116, 2) } }
+            }
+            group {
+                move: ex0 + 16, dsp_y_hz
+                DHead("Refresh rate")
+                group { move: 0, 18; DTrack(max(1, disp_hz.count), 87) }
+                Glide(2 + 87 * disp_i_hz, 20, 87, 30, 15, disp_i_hz >= 0, 0)
+                grid { at: 2, 18; columns: 4; width: 348; gap: 0; row: 39; for r in disp_hz { DOpt(r, 87, 3) } }
+            }
+            group {
+                move: ex0 + 16, dsp_y_sc
+                DHead("Size of things")
+                group { move: 0, 18; DTrack(4, 87) }
+                Glide(2 + 87 * disp_i_sc, 20, 87, 30, 15, disp_i_sc >= 0, 0)
+                grid { at: 2, 18; columns: 4; width: 348; gap: 0; row: 39; for r in disp_sc { DOpt(r, 87, 4) } }
+            }
+            group {
+                move: ex0 + 16, dsp_y_pos
+                DHead("Where it is, from the laptop")
+                group { move: 0, 18; DTrack(4, 87) }
+                Glide(2 + 87 * disp_i_pos, 20, 87, 30, 15, disp_i_pos >= 0 and disp_lit, 0)
+                grid { at: 2, 18; columns: 4; width: 348; gap: 0; row: 39; for r in disp_pos { DOpt(r, 87, 5) } }
+            }
+        }
+
+        //  The sound and the switches are kept whether a screen is in or not.
+        group {
+            show: disp_ext
+            move: ex0 + 16, dsp_y_snd
+            DHead("Sound")
+            group { move: 0, 18; DTrack(3, 116) }
+            Glide(2 + 116 * disp_i_snd, 20, 116, 30, 15, disp_i_snd >= 0, 0)
+            grid { at: 2, 18; columns: 3; width: 348; gap: 0; row: 39; for r in disp_snd { DOpt(r, 116, 6) } }
+        }
+        group {
+            move: ex0 + 16, dsp_y_sw
+            DSwitch("Keep awake while connected", "No dimming, lock or sleep during a film or a match", disp_awake, 0)
+        }
+        group {
+            move: ex0 + 16, dsp_y_sw + 38
+            DSwitch("Open this when a screen connects", "Plug in, and these choices are here", disp_pop, 1)
+        }
+    }
+
+}

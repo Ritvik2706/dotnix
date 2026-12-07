@@ -8,6 +8,13 @@ Hyprland (`hypr/`) was the previous session and is still maintained (hyprlock
 + face unlock are used on niri too); waybar, eww, sway and friends are older
 setups.
 
+**Arch and Fedora both.** A move to Fedora 45 is prepared in `fedora/`
+(README runbook, `prep-arch.sh` on Arch, `setup.sh` + `eac.sh` on Fedora; eac.sh
+= Universal Blue's signed kernel + NVIDIA so Fortnite's anti-cheat passes).
+Scripts must keep working on both: put distro differences (package versions,
+howdy paths, kernel args, package hooks) in `system/distro.sh`, never assume
+pacman or `/usr/lib/howdy`.
+
 Related repos, not in here: `~/github/projects/niri` (patched niri, branch
 `dotnix-patches`) and `~/github/projects/lumen` (lumen engine). Projects live
 in `~/github/projects`; configs stay in dotnix.
@@ -69,7 +76,7 @@ each element.
   `lumen --scene island.plm --screen NO-SUCH-SCREEN --seconds 3 --no-hud`
   (bogus screen = nothing drawn) and look for `syntax error`. `lumen --check`
   does NOT compile the Luau. A syntax error leaves the running island silently
-  on its old logic. (The old 200-top-level-locals limit no longer applies.)
+  on its old logic. island.luau is AT Luau's 200-top-level-locals limit (`Out of local registers`): put new state on the `lx` table, not new top-level locals.
 - List pages open in vim normal mode (j/k, gg/G, dd, `i`/`/` for search, Esc,
   q). Copy the clipboard page's rules (`clip_keys` etc.).
 - Two monitors: the island lives on one at a time. **Always check both

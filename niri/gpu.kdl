@@ -1,0 +1,3 @@
+// Written by niri/scripts/gpu.sh (at niri start, and by the island's Displays
+// page). Don't edit: which GPU niri renders with. Read only when niri starts.
+// intel: niri's default (the iGPU that drives the laptop panel)

@@ -1,12 +1,23 @@
 # Razer Blade 15 Advanced (Early 2022) — Lighting Setup
 
-Custom keyboard lighting for the internal Razer Blade keyboard on Arch + Hyprland,
-driven directly through OpenRazer instead of the (crashing) Polychromatic GUI.
+Custom keyboard lighting for the internal Razer Blade keyboard on Arch + niri,
+sent straight to the keyboard over hidraw (no OpenRazer daemon or kernel module).
 
 - **Device:** Razer Blade 15 Advanced (Early 2022), VID:PID `1532:028A`
 - **Matrix:** 6 rows × 16 columns, zones `main` (keyboard) + `logo` (lid)
-- **Backend:** `openrazer-daemon` (always running; required)
-- **Files:** [`razer-fx.py`](razer-fx.py) (the effect engine), [`reactive-test.py`](reactive-test.py) (input diagnostic)
+- **Backend:** [`bladehid.py`](bladehid.py): the Razer protocol over the keyboard's
+  hidraw node (interface 0), shared with `razer-fan.py`. Each command holds
+  `$XDG_RUNTIME_DIR/razer-hid.lock` so the two never read each other's replies.
+  Packets copied from OpenRazer's razerkbd driver (`razerchromacommon.c`):
+  custom frame row = class 03 id 0b (size 0x46), show it = 03 0a `05 00`,
+  off = 03 0a `00`, static = 03 0a `06 r g b`, brightness = 0e 04 / 0e 84,
+  transaction id 0xFF. One frame (6 rows + show) ≈ 12 ms.
+- **Why not OpenRazer (2026-12-07):** its `razerkbd` is an unsigned DKMS module,
+  which the signed CachyOS EAC kernel (Fortnite) refuses to load. The daemon is
+  disabled (`systemctl --user disable openrazer-daemon`); the keycode → LED
+  table it supplied is copied into `razer-fx.py` as `KEYCODE_CELLS`.
+- **Files:** [`razer-fx.py`](razer-fx.py) (the effect engine), [`reactive-test.py`](reactive-test.py)
+  (input diagnostic; still imports `openrazer_daemon` for its key table)
 
 ---
 
@@ -120,8 +131,7 @@ can't see the keyboard:
   `starlight`) are marked `animated` and keep the fps loop.
 - Measured: idle wallpaper+reactive = 0 wakeups / 0 CPU over 10 s (the old
   aurora stack: ~2.6 % CPU, ~37 wakeups/s, plus the daemon's work per frame).
-- `openrazer-daemon` still spins on its own (KeyWatcher `sleep(0.01)` ≈ 100/s,
-  battery notifier 10/s, ~1.8 % CPU) — upstream code, not patched.
+- `openrazer-daemon` used to spin on its own (~1.8 % CPU); it is no longer run.
 
 ## Known hardware fault: right-side second LEDs (2026-11-03, accepted)
 
@@ -170,9 +180,9 @@ listener {
 
 Reactive needs to read physical keypresses and map each keycode to a matrix cell.
 
-- **Keycode → matrix map**: reused directly from OpenRazer
-  (`openrazer_daemon.keyboard.EVENT_MAPPING` + `KEY_MAPPING`) — 120 keys, exact for
-  this board. No manual calibration needed.
+- **Keycode → matrix map**: copied from OpenRazer
+  (`openrazer_daemon.keyboard.EVENT_MAPPING` + `KEY_MAPPING`, 120 keys) into
+  `KEYCODE_CELLS` in `razer-fx.py`.
 - **Reading keys**: via `python-evdev`.
 
 ### The catch: keyd grabs the keyboard
@@ -211,8 +221,9 @@ move to a different board, re-probe and update `CELL_OVERRIDE`.
 3. **Log out and back in** so the `input` group applies to the whole session
    (incl. autostart). Until re-login, launch via `sg input -c '…'` or `newgrp input`.
 
-The `openrazer` group (already a member) covers the matrix/LED writes; the `input`
-group is specifically for reading the keyd virtual keyboard.
+LED writes go through the hidraw node, which `system/udev/70-razer-fan.rules`
+opens to the logged-in user (`uaccess`); the `input` group is for reading the
+keyd virtual keyboard.
 
 ### Verifying input capture
 ```bash

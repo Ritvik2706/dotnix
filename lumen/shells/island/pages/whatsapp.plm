@@ -8,9 +8,20 @@
 part WhatsApp {
     prop wcol = 0 ~shape          // the list folded into faces (s, or a tool beside the view)
     follow wcol = if(wa_slim, 1, 0)
-    let wcx = ax0 + 340 - 240 * wcol   // where the chat starts (the list folded: just past the faces)…
+    let wcx = ax0 + wal - (wal - 100) * wcol   // where the chat starts (the list folded: just past the faces)…
     let war = axr                 // …and ends
     let wmid = (wcx + war) / 2    // …and its middle
+    let wst = 84 * igsv           // Instagram: the row of stories over the list (pages/stories.plm has the rest)
+    measure igtm                  // the title "Instagram": the unread count sits after it
+    let igbx = (igtm.width + 34 - 104) * igsv
+    prop wrqo = 0 ~220ms          // an Instagram request open: Accept / Delete in the field's place
+    follow wrqo = if(wa_req and wa_open, 1, 0)
+    prop wrqv = 0 ~260ms          // Instagram's requests showing in the list
+    follow wrqv = if(wa_req_mode, 1, 0)
+    prop igpv = 0 ~260ms          // the eye: watching privately (crossfaded, never popped)
+    follow igpv = if(ig_private, 1, 0)
+    prop igso = 0 ~220ms          // the row's first face in sight, gliding
+    follow igso = ig_soff
     prop wcmd = 0 ~180ms          // the command line (:) over the field
     follow wcmd = if(wa_cmd, 1, 0)
     prop wlq = 0 ~220ms           // the list stepping back while the keys are on the chat
@@ -19,6 +30,15 @@ part WhatsApp {
     follow srch = if(wa_search, 1, 0)
     prop wtype = 0 ~200ms
     follow wtype = if(wa_typing, 1, 0)
+    //  The viewer's zoom, gliding to where the logic and the drag put it; its sharp cut fading in.
+    prop qzm = 1 ~160ms
+    follow qzm = wa_qz
+    prop qxm = 0 ~90ms
+    follow qxm = wa_qx
+    prop qym = 0 ~90ms
+    follow qym = wa_qy
+    prop qsh = 0 ~140ms
+    follow qsh = if(wa_qsharp, 1, 0)
     prop wbar = 0 ~180ms          // where the list is, gliding after its window (the column and the scroll bar)
     follow wbar = wa_off
     //  The scroll bars: there while their list moves, gone a moment after (macOS's overlay bars).
@@ -34,6 +54,8 @@ part WhatsApp {
     follow wsy = if(wa_sync_show, 1, 0)
     prop wsp = 0 ~400ms           // …how far along, eased
     follow wsp = wa_sync_p
+    prop wsr = 0                  // …the sync button's spinner, turning only while it runs
+    spin wsr by if(wa_sync_show and wa_sync_p < 0.99 and on_wa > 0.5, 300, 0)
     prop wsend = 0 ~240ms         // the send button, there while something is written
     follow wsend = if(wa_has_in or wa_att, 1, 0)
     //  The typing bubble's three dots: they turn only while it shows.
@@ -69,6 +91,8 @@ part WhatsApp {
     prop wrph = 0
     spin wrph by if(wa_rec and on_wa > 0.5, 290, 0)          // degrees a second: the recording dot's pulse, about 1.2 s
     prop wtst = 0 ~200ms          // what just happened
+    prop wsv = 0 ~220ms           // the saving notice
+    follow wsv = if(wa_sv_on, 1, 0)
     follow wtst = if(wa_toast_on, 1, 0)
     prop wnew = 0 ~200ms          // the chat showing a part far back: a way back to the newest
     follow wnew = if(wa_detached and not wa_modal, 1, 0)
@@ -88,72 +112,134 @@ part WhatsApp {
             //  A little more present than a shade: a fuller tint, lit along its top, and a hairline edge;
             //  and frostier than the card (a frost region: niri blurs what is behind it 9 px further).
             body {
-                gradient: 0, 8 to 0, 752, ink, ink
+                gradient: 0, 8 to 0, wah - 8, ink, ink
                 opacity: 10%; light: 4%, 8, 22
                 glass: 100%; layer: 3; blur: 0%; refraction: 9
-                box { from: ax0 + 8, 8; size: wcx - ax0 - 14, 744; corner: 16 continuous }
+                box { from: ax0 + 8, 8; size: wcx - ax0 - 14, wah - 16; corner: 16 continuous }
             }
-            box { from: ax0 + 8.5, 8.5; size: wcx - ax0 - 15, 743; corner: 15.5 continuous; stroke: 0.7; color: ink; opacity: 9% }
+            box { from: ax0 + 8.5, 8.5; size: wcx - ax0 - 15, wah - 17; corner: 15.5 continuous; stroke: 0.7; color: ink; opacity: 9% }
             //  The large title, and what is unread beside it.
-            text "Chats" { at: ax0 + 22, 62; anchor: left center; size: 22; weight: 700; family: "SF Pro Display"; color: ink; opacity: 1 - smooth(0, 0.5, wcol) }
+            text "Chats" { at: ax0 + 22, 62; anchor: left center; size: 22; weight: 700; family: "SF Pro Display"; color: ink; opacity: (1 - smooth(0, 0.5, wcol)) * (1 - igsv) }
+            text "Instagram" { at: ax0 + 22, 62; anchor: left center; size: 22; weight: 700; family: "SF Pro Display"; color: ink; measure: igtm; opacity: (1 - smooth(0, 0.5, wcol)) * igsv * (1 - wrqv) }
+            //  Instagram's message requests: their own title, with the way back before it.
             group {
-                opacity: if(wa_unread > 0, 1, 0) * (1 - smooth(0, 0.5, wcol))
+                opacity: (1 - smooth(0, 0.5, wcol)) * igsv * wrqv
+                show: wrqv > 0.01
+                path { at: ax0 + 24, 62; stroke: 2.2; color: im_blue2; move 4.5, -7.5; line -2, 0; line 4.5, 7.5 }
+                text "Requests" { at: ax0 + 38, 62; anchor: left center; size: 22; weight: 700; family: "SF Pro Display"; color: ink }
+                zone box wrq_back { from: ax0 + 14, 46; size: 140, 32; cursor: pointer; label: "Back to chats"; active: wa_req_mode }
+                on press wrq_back { emit wa_req_back }
+            }
+            group {
+                opacity: if(wa_unread > 0, 1, 0) * (1 - smooth(0, 0.5, wcol)) * (1 - wrqv)
                 //  The same soft solid bead as the chats' counts.
                 body {
                     gradient: 0, 54 to 0, 71, im_blue2, im_blue
                     opacity: 94%
-                    box { from: ax0 + 104, 54; size: 34, 17; corner: 8.5 continuous }
+                    box { from: ax0 + 104 + igbx, 54; size: 34, 17; corner: 8.5 continuous }
                 }
-                box { from: ax0 + 104.5, 54.5; size: 33, 16; corner: 8 continuous; stroke: 0.6; color: #ffffff; opacity: 22% }
-                text "{wa_unread}" { at: ax0 + 121, 62.7; anchor: center; size: 10; weight: 700; family: "SF Pro Display"; color: #ffffff }
+                box { from: ax0 + 104.5 + igbx, 54.5; size: 33, 16; corner: 8 continuous; stroke: 0.6; color: #ffffff; opacity: 22% }
+                text "{wa_unread}" { at: ax0 + 121 + igbx, 62.7; anchor: center; size: 10; weight: 700; family: "SF Pro Display"; color: #ffffff }
             }
             //  Catching up after being away (the phone used meanwhile): what came is kept quietly and
             //  shown at once, and meanwhile how far along, as iOS's Mail says it is updating: a quiet
             //  word over a hairline of blue that fills, then "Up to date" for a moment.
             group {
                 opacity: wsy * (1 - smooth(0, 0.5, wcol))
-                text wa_sync_t { at: ax0 + 324, 55; anchor: right center; size: 10.5; weight: 600; family: "SF Pro Text"; color: ink; opacity: 55% }
-                box { from: ax0 + 228, 66; size: 96, 4; corner: 2 continuous; color: ink; opacity: 12% }
+                text wa_sync_t { at: ax0 + wal - 56, 55; anchor: right center; size: 10.5; weight: 600; family: "SF Pro Text"; color: ink; opacity: 55% }
+                box { from: ax0 + wal - 152, 66; size: 96, 4; corner: 2 continuous; color: ink; opacity: 12% }
                 body {
-                    gradient: ax0 + 228, 66 to ax0 + 324, 66, im_blue2, im_blue
-                    box { from: ax0 + 228, 66; size: max(4, 96 * wsp), 4; corner: 2 continuous }
+                    gradient: ax0 + wal - 152, 66 to ax0 + wal - 56, 66, im_blue2, im_blue
+                    box { from: ax0 + wal - 152, 66; size: max(4, 96 * wsp), 4; corner: 2 continuous }
                 }
+            }
+            //  Catch up now (also R, :sync): for when it seems stuck. While it runs, a spinner in its place.
+            group {
+                opacity: 1 - smooth(0, 0.5, wcol)
+                zone ellipse wsync_z { at: ax0 + wal - 32, 62; radius: 14; cursor: pointer; label: "Sync with the phone"; active: wcol < 0.5 and not (wa_sync_show and wa_sync_p < 0.99) }
+                body {
+                    color: mix(im_gray, im_gray2, wsync_z.hover); material: control
+                    ellipse { at: ax0 + wal - 32, 62; radius: 14 - 0.6 * wsync_z.pressed }
+                }
+                image ic_sync { at: ax0 + wal - 39, 55; size: 14, 14; tint: ink; opacity: 80%; show: not (wa_sync_show and wa_sync_p < 0.99) }
+                arc { at: ax0 + wal - 32, 62; radius: 6.5; span: 270deg; width: 1.8; color: ink; opacity: 80%; rotate: wsr * 1deg; show: wa_sync_show and wa_sync_p < 0.99 }
+                on press wsync_z { emit wa_sync }
+            }
+            //  Instagram: watching stories privately (the eye crossed out: they aren't told) or not. Beside
+            //  the sync button, the same round glass; the glyph crossfades, shrinking a little as it goes.
+            group {
+                opacity: igsv * (1 - smooth(0, 0.5, wcol))
+                show: igsv > 0.01
+                zone ellipse igeye_z { at: ax0 + wal - 68, 62; radius: 14; cursor: pointer; label: "Watch stories privately"; active: wcol < 0.5 and wa_svc == 1 }
+                body {
+                    color: mix(im_gray, im_gray2, igeye_z.hover); material: control
+                    ellipse { at: ax0 + wal - 68, 62; radius: 14 - 0.6 * igeye_z.pressed }
+                }
+                group {
+                    pivot: ax0 + wal - 68, 62
+                    scale: 0.9 + 0.1 * igpv
+                    image ic_eye_x { at: ax0 + wal - 76, 54; size: 16, 16; tint: ink; opacity: 85% * igpv }
+                }
+                group {
+                    pivot: ax0 + wal - 68, 62
+                    scale: 1 - 0.1 * igpv
+                    image ic_eye { at: ax0 + wal - 76, 54; size: 16, 16; tint: ink; opacity: 85% * (1 - igpv) }
+                }
+                on press igeye_z { emit ig_eye }
             }
             //  The search capsule, always there; i (or a click) writes in it.
             body {
                 color: mix(im_gray, im_gray2, 0.5 * srch); material: field
-                box { from: ax0 + 16 + 19 * wcol, 84; size: 308 - 274 * wcol, 34; corner: 17 continuous }
+                box { from: ax0 + 16 + 19 * wcol, 84; size: wal - 32 - (wal - 66) * wcol, 34; corner: 17 continuous }
             }
-            box { from: ax0 + 16.5, 84.5; size: 307, 33; corner: 16.5 continuous; stroke: 1; color: im_blue; opacity: 55% * srch }
+            box { from: ax0 + 16.5, 84.5; size: wal - 33, 33; corner: 16.5 continuous; stroke: 1; color: im_blue; opacity: 55% * srch }
             image ic_search { at: ax0 + 30 + 15 * wcol, 94; size: 14, 14; tint: ink; opacity: 50% }
             group {
                 opacity: 1 - smooth(0, 0.4, wcol)
-                input wa_find { at: ax0 + 52, 92.5; width: 256; size: 13; color: ink; placeholder: "Search"; label: "Search chats" }
+                input wa_find { at: ax0 + 52, 92.5; width: wal - 84; size: 13; color: ink; placeholder: "Search"; label: "Search chats" }
             }
-            zone box wa_find_z { from: ax0 + 16 + 19 * wcol, 84; size: 308 - 274 * wcol, 34; cursor: text; label: "Search chats"; active: not wa_search }
+            zone box wa_find_z { from: ax0 + 16 + 19 * wcol, 84; size: wal - 32 - (wal - 66) * wcol, 34; cursor: text; label: "Search chats"; active: not wa_search }
 
+            //  Instagram: who has a story, as a row of faces under the search, new ones first. A new
+            //  story's face has a bright ring with a slow light going round it; a watched one, a faint
+            //  line. Five in sight and the sixth cut, so the row says it goes on. A press plays it; so does
+            //  Enter on the chosen face (k from the top chat brings the keys here, j takes them back).
+            group {
+                show: igsv > 0.01 and ig_sn > 0
+                opacity: smooth(0.3, 1, igsv) * (1 - smooth(0, 0.5, wcol))
+                zone box igs_z { from: ax0 + 12, 124; size: wal - 20, 80; label: "Stories" }
+                on scroll igs_z { emit ig_swheel(wheel) }
+                group {
+                    clip box { from: ax0 + 12, 120; size: wal - 20, 88 }
+                    Glide(ax0 + 18 + (ig_ssel - igso) * 58, 124, 58, 58, 29, ig_strip, 1)
+                    row igsr {
+                        at: ax0 + 18 + (ig_sfirst - igso) * 58, 125; gap: 0
+                        for st in igs { IgFace(st) }
+                    }
+                }
+            }
             //  Only the rows in sight are records: the logic moves a window over the chats (j/k, the wheel),
             //  so a chat coming to the top changes a dozen rows, not sixty.
-            zone box wcl_z { from: ax0 + 12, 128; size: 320 - 240 * wcol, 616; label: "Chats" }
+            zone box wcl_z { from: ax0 + 12, 128 + wst; size: wal - 20 - (wal - 100) * wcol, wah - 144 - wst; label: "Chats" }
             //  …by rows: two to a wheel's notch; under a touchpad's fingers, as far as they go (a row is 68 px).
             on scroll wcl_z while wheel.fingers < 0.5 { emit wa_wheel(wheel * 2) }
             on scroll wcl_z while wheel.fingers > 0.5 { emit wa_wheel(wheel * 24 / 68) }
             group {
-                clip box { from: ax0 + 12, 128; size: 320 - 240 * wcol, 616 }
+                clip box { from: ax0 + 12, 128 + wst; size: wal - 20 - (wal - 100) * wcol, wah - 144 - wst }
                 //  The chosen chat: one glass that glides from row to row, as the workspace rail's.
-                Glide(ax0 + 19, 128 + (wa_sel - wbar) * 68, 306 - 240 * wcol, 66, 33, wac.count > 0, 1)
+                Glide(ax0 + 19, 128 + wst + (wa_sel - wbar) * 68, wal - 34 - (wal - 100) * wcol, 66, 33, wac.count > 0 and not ig_strip, 1)
                 column wcl {
-                    at: ax0 + 12, 128 + (wa_first - wbar) * 68; gap: 2
+                    at: ax0 + 12, 128 + wst + (wa_first - wbar) * 68; gap: 2
                     for c in wac { WaChat(c) }
                 }
             }
             //  Inside the sidebar's pane, shown only while it scrolls (an overlay bar, as macOS's).
             box {
-                from: wcx - 13, 130 + 612 * wbar / max(1, wa_total); size: 2.5, 612 * min(1, 9 / max(1, wa_total)); corner: 1.25 continuous
-                color: ink; opacity: if(wa_total > 9, 30%, 0) * wsbo
+                from: wcx - 13, 130 + wst + (wah - 148 - wst) * wbar / max(1, wa_total); size: 2.5, (wah - 148 - wst) * min(1, if(wa_svc == 1, 6, 7) / max(1, wa_total)); corner: 1.25 continuous
+                color: ink; opacity: if(wa_total > if(wa_svc == 1, 6, 7), 30%, 0) * wsbo
             }
             text wa_list_t {
-                at: ax0 + 172, 420; anchor: center; width: 270; lines: 3; align: center
+                at: ax0 + wal / 2 + 2, 420 - wup / 2; anchor: center; width: wal - 70; lines: 3; align: center
                 size: 12; weight: 500; family: "SF Pro Text"; color: ink; opacity: if(wac.count == 0, 55%, 0) * (1 - wcol)
             }
 
@@ -162,21 +248,21 @@ part WhatsApp {
             //  list's glass can't be faded (the desktop would show through), and a fading group is a layer.
             body {
                 color: #000000; opacity: 24% * wlq
-                box { from: ax0 + 8, 8; size: wcx - ax0 - 14, 744; corner: 16 continuous }
+                box { from: ax0 + 8, 8; size: wcx - ax0 - 14, wah - 16; corner: 16 continuous }
             }
 
             //  The messages, newest at the bottom, between the header and the field. Scrolled by
             //  hand and measured from the bottom (`wfb`): older ones put in above move nothing in
             //  sight, and a new one at the bottom is in sight the frame it comes, with nothing to
             //  put right a frame late. A short chat sits at the bottom, by the field, as iOS's do.
-            zone box wml_z { from: wcx + 16, 104; size: wcw, 586; label: "Messages"; active: not wa_gal }
+            zone box wml_z { from: wcx + 16, 104; size: wcw, 586 - wup; label: "Messages"; active: not wa_gal }
             //  Not cut off at a line at either end: they dissolve as they go (iOS's scroll edges), gone at the
             //  name pill's foot and at the field's top, whole 28 inside. One feathered clip, not a mask: each
             //  shape fades by itself, with no layer to paint (and one clip, not two: as cheap as the cut was).
             //  Its sides are well outside, so only the top and bottom fade. At rest the newest is clear of it.
             group {
                 opacity: 1 - wgal
-                clip feather 28 box { from: wcx - 200, 106; size: war - wcx + 400, 584 - 46 * wqp - 64 * wap - wfx }
+                clip feather 28 box { from: wcx - 200, 106; size: war - wcx + 400, 584 - wup - 46 * wqp - 64 * wap - wfx }
                 group {
                     move: 0, wvh - wml.height + wfb
                     column wml {
@@ -214,7 +300,7 @@ part WhatsApp {
             //  The chat's face, and its name on a pill of glass under it.
             group {
                 opacity: if(wa_open, 1, 0) * (1 - wgal)
-                let npw = min(420, wanm.width + 26)
+                let npw = min(wcw - 148, wanm.width + 26)
                 body {
                     gradient: wmid - 19, 40 to wmid + 19, 78, #7d7d85, #57575e; light: 4%, 40, 19
                     shadow: 0, 1.5, 6, 22%
@@ -257,7 +343,7 @@ part WhatsApp {
             //  Answering a message (r): what it answers, over the field. Escape lets it go.
             group {
                 opacity: wqp * (1 - wgal) * (1 - wrec)
-                move: 0, 8 * (1 - wqp) - wfx
+                move: 0, 8 * (1 - wqp) - wfx - wup
                 body {
                     color: im_gray; material: field
                     box { from: wcx + 16, 652; size: war - wcx - 32, 40; corner: 20 continuous }
@@ -275,7 +361,7 @@ part WhatsApp {
             //  what goes; Enter sends them (what is written is their caption), Escape or × lets them go.
             group {
                 opacity: wap * (1 - wgal) * (1 - wrec)
-                let ay = 636 - 46 * wqp - wfx
+                let ay = 636 - wup - 46 * wqp - wfx
                 move: 0, 8 * (1 - wap)
                 body {
                     color: im_gray; material: panel
@@ -299,8 +385,9 @@ part WhatsApp {
             //  The field: a capsule of glass, and the send arrow inside it, there once something is written. It grows
             //  upwards a line at a time as it is written (up to six, then it scrolls); the buttons stay on its last line.
             group {
-                opacity: if(wa_open, 1, 0) * (1 - wgal) * (1 - wrec) * (1 - wcmd)
-                let wry = 700
+                opacity: if(wa_open, 1, 0) * (1 - wgal) * (1 - wrec) * (1 - wcmd) * (1 - wrqo)
+                show: wrqo < 0.99
+                let wry = 700 - wup
                 body {
                     color: mix(im_gray, im_gray2, 0.35 * wtype); material: field
                     box { from: wcx + 16, wry - wfx; size: war - wcx - 32, 40 + wfx; corner: 20 continuous }
@@ -322,6 +409,34 @@ part WhatsApp {
                 }
                 image ic_up { at: war - 43, wry + 13; size: 14, 14; tint: #ffffff; opacity: wsend }
                 on press wsend_z { emit wa_send }
+            }
+
+            //  An Instagram message request, open: what accepting means, and Delete / Accept in the field's
+            //  place (a, D). Until accepted they don't see it was read, as the app's.
+            group {
+                show: wrqo > 0.01
+                opacity: wrqo * (1 - wgal)
+                let rqy = 700 - wup
+                let rqw = (war - wcx - 44) / 2
+                text "Accept to reply. They won't know you've seen it until you do." {
+                    at: (wcx + war) / 2, rqy - 18; anchor: center; width: war - wcx - 60; align: center; lines: 2
+                    size: 11; weight: 500; family: "SF Pro Text"; color: ink; opacity: 55%
+                }
+                zone box wrq_del { from: wcx + 16, rqy; size: rqw, 40; corner: 20 continuous; cursor: pointer; label: "Delete the request"; active: wa_req and wa_open }
+                body {
+                    color: mix(im_gray, im_gray2, wrq_del.hover); material: control
+                    box { from: wcx + 16, rqy; size: rqw, 40; corner: 20 continuous }
+                }
+                text "Delete" { at: wcx + 16 + rqw / 2, rqy + 20; anchor: center; size: 13; weight: 600; family: "SF Pro Display"; color: rose_ink }
+                zone box wrq_acc { from: wcx + 28 + rqw, rqy; size: rqw, 40; corner: 20 continuous; cursor: pointer; label: "Accept the request"; active: wa_req and wa_open }
+                body {
+                    gradient: 0, rqy to 0, rqy + 40, im_blue2, im_blue
+                    light: 7%, rqy, 20; shadow: 0, 1.8 + 0.5 * wrq_acc.hover - wrq_acc.pressed, 6, 21%
+                    box { from: wcx + 28 + rqw, rqy; size: rqw, 40; corner: 20 continuous }
+                }
+                text "Accept" { at: wcx + 28 + rqw * 1.5, rqy + 20; anchor: center; size: 13; weight: 600; family: "SF Pro Display"; color: #ffffff }
+                on press wrq_del { emit wa_req_delete }
+                on press wrq_acc { emit wa_req_accept }
             }
 
             //  Searching the chat (/): a capsule where its name was; how many it found beside what is written.
@@ -356,12 +471,12 @@ part WhatsApp {
             group {
                 show: wnew > 0.01
                 opacity: wnew
-                zone box wnew_z { from: war - 196, 652 - wfx; size: 172, 32; corner: 16 continuous; cursor: pointer; label: "Go to the newest"; active: wa_detached }
+                zone box wnew_z { from: war - 196, 652 - wup - wfx; size: 172, 32; corner: 16 continuous; cursor: pointer; label: "Go to the newest"; active: wa_detached }
                 body {
-                    color: im_blue; light: 6%, 652 - wfx, 16; shadow: 0, 1.5, 6, 22%
-                    box { from: war - 196, 652 - wfx; size: 172, 32; corner: 16 continuous }
+                    color: im_blue; light: 6%, 652 - wup - wfx, 16; shadow: 0, 1.5, 6, 22%
+                    box { from: war - 196, 652 - wup - wfx; size: 172, 32; corner: 16 continuous }
                 }
-                text "Newest messages  ·  G" { at: war - 110, 668.5 - wfx; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: #ffffff }
+                text "Newest messages  ·  G" { at: war - 110, 668.5 - wup - wfx; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: #ffffff }
                 on press wnew_z { emit wa_newest }
             }
 
@@ -369,7 +484,7 @@ part WhatsApp {
             group {
                 show: wrx > 0.01
                 opacity: wrx
-                move: 0, 8 * (1 - wrx)
+                move: 0, 8 * (1 - wrx) - wup
                 body {
                     color: im_gray; material: control
                     box { from: wmid - 170, 640; size: 340, 52; corner: 26 continuous }
@@ -393,7 +508,7 @@ part WhatsApp {
             group {
                 show: wdel > 0.01
                 opacity: wdel
-                move: 0, 8 * (1 - wdel)
+                move: 0, 8 * (1 - wdel) - wup
                 body {
                     color: im_gray; material: panel
                     box { from: wmid - 200, 616; size: 400, 78; corner: 26 continuous }
@@ -420,6 +535,7 @@ part WhatsApp {
             group {
                 show: wrec > 0.01
                 opacity: wrec
+                move: 0, -wup
                 body {
                     color: im_gray2; material: field
                     box { from: wcx + 16, 700; size: war - wcx - 32, 40; corner: 20 continuous }
@@ -447,7 +563,7 @@ part WhatsApp {
                 show: wgal > 0.01
                 opacity: wgal
                 move: 0, 10 * (1 - wgal)
-                let gx = wmid - 281
+                let gx = wmid - 243
                 //  Media ⇄ Files, as iOS's segmented control.
                 body {
                     color: im_gray; material: control
@@ -467,29 +583,29 @@ part WhatsApp {
                 ellipse { at: war - 34, 65; radius: 12; color: im_gray2; opacity: 60% + 40% * wg_x.hover }
                 image ic_x { at: war - 40, 59; size: 12, 12; tint: ink; opacity: 75% }
                 on press wg_x { wa_gal = false }
-                zone box wg_z { from: wcx + 1, 92; size: war - wcx - 2, 620; label: "Gallery"; active: wa_gal }
+                zone box wg_z { from: wcx + 1, 92; size: war - wcx - 2, 620 - wup; label: "Gallery"; active: wa_gal }
                 on scroll wg_z while wheel.glide < 0.5 { emit wa_gwheel(wheel) }
                 group {
-                    clip box { from: wcx + 1, 92; size: war - wcx - 2, 620 }
+                    clip box { from: wcx + 1, 92; size: war - wcx - 2, 620 - wup }
                     group {
                         show: wa_gtab == 0
-                        Glide(gx - 2 + mod(wa_gc, 4) * 142, 96 + (floor(wa_gc / 4) - wgbar) * 142, 140, 140, 14, wag.count > 0, 3)
-                        for t in wag { WaTile(t, gx, 136, 98) }
+                        Glide(gx - 2 + mod(wa_gc, 4) * 122, 96 + (floor(wa_gc / 4) - wgbar) * 122, 120, 120, 14, wag.count > 0, 3)
+                        for t in wag { WaTile(t, gx, 116, 98) }
                     }
                     group {
                         show: wa_gtab == 1
-                        for f in wagf { WaFileRow(f, gx, 562, 98) }
+                        for f in wagf { WaFileRow(f, gx, 482, 98) }
                     }
                 }
-                text "Nothing here yet" { at: wmid, 360; anchor: center; size: 13; weight: 600; family: "SF Pro Text"; color: ink; opacity: if(wa_gtotal == 0, 50%, 0) }
-                text "h j k l · Enter views · o opens · s saves to Downloads · Tab · Esc" { at: wmid, 728; anchor: center; size: 10; weight: 600; family: "SF Pro Text"; color: ink; opacity: 40% }
+                text "Nothing here yet" { at: wmid, 360 - wup / 2; anchor: center; size: 13; weight: 600; family: "SF Pro Text"; color: ink; opacity: if(wa_gtotal == 0, 50%, 0) }
+                text "h j k l · Enter views · o opens · s saves to Downloads · Tab · Esc" { at: wmid, 728 - wup; anchor: center; size: 10; weight: 600; family: "SF Pro Text"; color: ink; opacity: 40% }
             }
 
             //  Forwarding (f): which chat to, found by its name.
             group {
                 show: wfw > 0.01
                 opacity: wfw
-                pivot: wmid, 360
+                pivot: wmid, 360 - wup / 2
                 scale: 0.96 + 0.04 * wfw
                 body {
                     color: im_gray; material: panel
@@ -514,12 +630,12 @@ part WhatsApp {
             group {
                 show: wwho > 0.01
                 opacity: wwho
-                pivot: wmid, 360
+                pivot: wmid, 360 - wup / 2
                 scale: 0.96 + 0.04 * wwho
                 let wwh = 116 + 44 * max(1, wawho.count)
                 //  The chat dimmed behind it, as iOS's sheets do.
-                box { from: wcx + 1, 92; size: war - wcx - 2, 620; color: #000000; opacity: 40% }
-                zone box ww_bg { from: wcx + 1, 92; size: war - wcx - 2, 620; label: "Close"; active: wa_who }
+                box { from: wcx + 1, 92; size: war - wcx - 2, 620 - wup; color: #000000; opacity: 40% }
+                zone box ww_bg { from: wcx + 1, 92; size: war - wcx - 2, 620 - wup; label: "Close"; active: wa_who }
                 on press ww_bg { wa_who = false }
                 body {
                     color: im_gray; material: panel
@@ -544,12 +660,12 @@ part WhatsApp {
             //  A message's menu (… beside it, or a right click), where it was pressed.
             group {
                 show: wa_menu >= 0
-                zone box wmenu_bg { from: ax0, 0; size: axr - ax0, 760; label: "Close the menu"; active: wa_menu >= 0 }
+                zone box wmenu_bg { from: ax0, 0; size: axr - ax0, wah; label: "Close the menu"; active: wa_menu >= 0 }
                 on press wmenu_bg { wa_menu = -1 }
                 on press right wmenu_bg { wa_menu = -1 }
-                let wmh = 12 + 32 * if(wa_m_fail, 3, 5 + if(wa_m_save, 2, 0) + if(wa_m_edit, 1, 0))
+                let wmh = 12 + 32 * if(wa_m_fail, 3, 5 + if(wa_m_save, 2, 0) + if(wa_m_save and wa_m_all, 1, 0) + if(wa_m_edit, 1, 0))
                 let wmx0 = clamp(wcx + 16 + wa_mx, wcx + 16, war - 214)
-                let wmy0 = clamp(wa_my, 56, 744 - wmh)
+                let wmy0 = clamp(wa_my, 56, wah - 16 - wmh)
                 body {
                     color: im_gray; material: control
                     box { from: wmx0, wmy0; size: 200, wmh; corner: 16 continuous }
@@ -581,7 +697,12 @@ part WhatsApp {
                     group {
                         show: wa_m_save and not wa_m_fail
                         size: 188, 32
-                        WaMenuItem("Save to Downloads", ic_dl, 5, false)
+                        WaMenuItem("Save", ic_dl, 5, false)
+                    }
+                    group {
+                        show: wa_m_save and wa_m_all and not wa_m_fail
+                        size: 188, 32
+                        WaMenuItem("Save Album", ic_dl, 0, false)
                     }
                     group {
                         show: wa_m_save and not wa_m_fail
@@ -603,7 +724,7 @@ part WhatsApp {
                 opacity: wtst
                 move: 0, 6 * (1 - wtst)
                 row {
-                    at: wmid, 604; anchor: center top; padding: 6, 14; fill: im_gray2; corner: 14
+                    at: wmid, 604 - wup; anchor: center top; padding: 6, 14; fill: im_gray2; corner: 14
                     text wa_toast { size: 11.5; weight: 600; family: "SF Pro Text"; color: ink }
                 }
             }
@@ -615,11 +736,11 @@ part WhatsApp {
             opacity: wdrop
             body {
                 color: im_blue; opacity: 14%
-                box { from: wcx + 8, 46; size: war - wcx - 16, 702; corner: 24 continuous }
+                box { from: wcx + 8, 46; size: war - wcx - 16, 702 - wup; corner: 24 continuous }
             }
-            box { from: wcx + 8.5, 46.5; size: war - wcx - 17, 701; corner: 23.5 continuous; stroke: 1.5; color: im_blue2; opacity: 80% }
-            text "Drop to send to {wa_name}" { at: wmid, 400; anchor: center; width: 520; lines: 1; align: center; size: 15; weight: 700; family: "SF Pro Display"; color: ink }
-            zone box wa_drop_z { from: wcx + 8, 46; size: war - wcx - 16, 702; label: "Drop files to send"; active: drag.over > 0 and wa_open }
+            box { from: wcx + 8.5, 46.5; size: war - wcx - 17, 701 - wup; corner: 23.5 continuous; stroke: 1.5; color: im_blue2; opacity: 80% }
+            text "Drop to send to {wa_name}" { at: wmid, 400 - wup / 2; anchor: center; width: wcw; lines: 1; align: center; size: 15; weight: 700; family: "SF Pro Display"; color: ink }
+            zone box wa_drop_z { from: wcx + 8, 46; size: war - wcx - 16, 702 - wup; label: "Drop files to send"; active: drag.over > 0 and wa_open }
         }
 
         //  The viewer (Enter, or a click on it): the picture large over the chat, on a dim veil, or the
@@ -628,10 +749,11 @@ part WhatsApp {
         group {
             show: wql > 0.01
             opacity: wql
-            let qs = min(1, (axr - ax0 - 48) / 992)       // the card folded: smaller, never cut
+            let qs = min(1, min((axr - ax0 - 48) / 992, (wah - 160) / 600))   // fitted into the card (folded: smaller), never cut
             let qcx = (ax0 + axr) / 2
-            let qcy = 354
-            box { from: ax0, 0; size: axr - ax0, 760; color: #000000; opacity: 45% }
+            let qcy = if(wa_ql_n > 1, 300, 354) - wup / 2    // an album: higher, its strip under it
+            let qlim = (wa_qz - 1) / 2                // how far it can be moved, zoomed (a share of the frame)
+            box { from: ax0, 0; size: axr - ax0, wah; color: #000000; opacity: 45% }
             group {
                 pivot: qcx, qcy
                 scale: 0.94 + 0.06 * wql
@@ -641,13 +763,19 @@ part WhatsApp {
                 }
                 group {
                     clip box { at: qcx, qcy; size: wa_qlw * qs, wa_qlh * qs; corner: 16 continuous }
-                    image wa_ql_img { at: qcx - 496 * qs, qcy - 300 * qs; size: 992 * qs, 600 * qs }
-                    image wa_vid { at: qcx - 496 * qs, qcy - 300 * qs; size: 992 * qs, 600 * qs; show: wa_qlv }
+                    //  Zoomed: drawn larger round the point looked at, inside the same frame.
+                    let zk = qs * wa_qlk * qzm
+                    let zx = qcx + qxm * wa_qlw * qs
+                    let zy = qcy + qym * wa_qlh * qs
+                    image wa_ql_img { at: zx - 496 * zk, zy - 300 * zk; size: 992 * zk, 600 * zk }
+                    image wa_vid { at: zx - 496 * zk, zy - 300 * zk; size: 992 * zk, 600 * zk; show: wa_qlv }
+                    //  …and once it holds still, that part of the file itself, sharp, over it.
+                    image wa_ql_sharp { at: qcx - 496 * qs * wa_qlk, qcy - 300 * qs * wa_qlk; size: 992 * qs * wa_qlk, 600 * qs * wa_qlk; opacity: qsh; show: qsh > 0.01 and not wa_qlv }
                 }
                 box { at: qcx, qcy; size: wa_qlw * qs, wa_qlh * qs; corner: 16 continuous; stroke: 0.7; color: ink; opacity: 18% }
             }
             text wa_ql_cap { at: qcx, qcy + wa_qlh * qs / 2 + 20; anchor: center; width: 620; lines: 1; align: center; size: 12; weight: 600; family: "SF Pro Text"; color: ink; opacity: 85% }
-            zone box wql_z { from: ax0, 0; size: axr - ax0, 760; cursor: pointer; label: "Close the picture"; active: wa_ql }
+            zone box wql_z { from: ax0, 0; size: axr - ax0, wah; cursor: pointer; label: "Close the picture"; active: wa_ql }
             //  A stack: the one before and after, beside it.
             group {
                 show: wa_ql_n > 1
@@ -666,7 +794,23 @@ part WhatsApp {
             on press wql_z { wa_ql = false }
             //  On the picture or video itself, a press does not close it: a video stops or goes on.
             zone box wql_m { at: qcx, qcy; size: wa_qlw * qs, wa_qlh * qs; corner: 16 continuous; label: "The picture"; active: wa_ql }
-            on press wql_m while wa_qlv { emit wa_ql_space }
+            //  The wheel (or two fingers) zooms round the pointer; a drag moves it, zoomed; a click plays or
+            //  stops a video; two clicks zoom in there, or back out.
+            on scroll wql_m while wheel.fingers < 0.5 { wa_qax = (pointer.x - qcx) / (wa_qlw * qs); wa_qay = (pointer.y - qcy) / (wa_qlh * qs); emit wa_qzoom(wheel * 0.2) }
+            on scroll wql_m while wheel.fingers > 0.5 { wa_qax = (pointer.x - qcx) / (wa_qlw * qs); wa_qay = (pointer.y - qcy) / (wa_qlh * qs); emit wa_qzoom(wheel * 0.05) }
+            on press wql_m { wa_qbx = wa_qx; wa_qby = wa_qy; wa_qax = (pointer.x - qcx) / (wa_qlw * qs); wa_qay = (pointer.y - qcy) / (wa_qlh * qs) }
+            on drag wql_m while wa_qz > 1.001 { wa_qx = clamp(wa_qbx + drag.dx / (wa_qlw * qs), -qlim, qlim); wa_qy = clamp(wa_qby + drag.dy / (wa_qlh * qs), -qlim, qlim); emit wa_qmoved }
+            on release wql_m while abs(drag.dx) + abs(drag.dy) < 5 { emit wa_qtap }
+            //  How far in, for a moment over its top while zoomed.
+            group {
+                show: qzm > 1.01
+                opacity: clamp((qzm - 1) * 6, 0, 1)
+                body {
+                    color: #000000; opacity: 45%
+                    box { at: qcx, qcy - wa_qlh * qs / 2 + 22; size: 58, 22; corner: 11 continuous }
+                }
+                text "{wa_qz, 1}×" { at: qcx, qcy - wa_qlh * qs / 2 + 22.5; anchor: center; size: 11; weight: 700; family: "SF Pro Text"; color: #ffffff; opacity: 92% }
+            }
             //  A video's controls, over its foot: play / pause, where it is, how long.
             group {
                 show: wa_qlv
@@ -689,26 +833,110 @@ part WhatsApp {
                 on press wv_p { emit wa_ql_space }
                 on press wv_bar { emit wa_ql_seek(vid.length * clamp((pointer.x - qvx - 36) / (qvw - 130), 0, 1)) }
             }
-            //  Save it, open it, or close it, under it.
-            let qby = min(720, qcy + wa_qlh * qs / 2 + 44)
-            zone box wql_s { from: qcx - 168, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Save to Downloads"; active: wa_ql }
-            zone box wql_o { from: qcx - 52, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Open"; active: wa_ql }
-            zone box wql_c { from: qcx + 64, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Close"; active: wa_ql }
+            //  An album: all of it in a strip under the picture, the one shown lit; a press shows that one.
+            group {
+                show: wa_ql_n > 1
+                for t in waqs {
+                    let tx = qcx + (t.index - (waqs.count - 1) / 2) * 52
+                    let tsz = if(t.cur, 48, 42)
+                    group {
+                        show: t.index < waqs.count
+                        zone box qsz { at: tx, 620 - wup; size: 48, 48; corner: 10 continuous; cursor: pointer; label: "Show this one"; active: wa_ql and not t.cur }
+                        let to = if(t.cur, 1, 0.55 + 0.3 * qsz.hover)
+                        group {
+                            clip box { at: tx, 620 - wup; size: tsz, tsz; corner: 9 continuous }
+                            box { at: tx, 620 - wup; size: tsz, tsz; color: ink; opacity: 10% }
+                            image t.pic { at: tx - tsz * t.s / 2, 620 - wup - tsz * t.s / 2; size: tsz * t.s, tsz * t.s; opacity: to }
+                            path { at: tx + 1, 620 - wup; color: #ffffff; opacity: 90% * to; show: t.video; move -3.5, -5.5; line 5.5, 0; line -3.5, 5.5; close }
+                        }
+                        box { at: tx, 620 - wup; size: tsz + 4, tsz + 4; corner: 11 continuous; stroke: 2; color: #ffffff; opacity: 90%; show: t.cur }
+                        on press qsz { emit wa_ql_pick(t.index) }
+                    }
+                }
+            }
+            //  Save it (once saved: Saved, and a press shows it in Files), an album all at once, open it, or close it, under it.
+            let qby = if(wa_ql_n > 1, 668 - wup, min(720 - wup, qcy + wa_qlh * qs / 2 + 44))
+            let qnb = if(wa_ql_n > 1, 4, 3)
+            let qb0 = qcx - (qnb * 116 - 12) / 2
+            let qbo = qb0 + (qnb - 2) * 116       // Open
+            let qbc = qb0 + (qnb - 1) * 116       // Close
+            zone box wql_s { from: qb0, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Save"; active: wa_ql }
+            zone box wql_a { from: qb0 + 116, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Save All"; active: wa_ql and wa_ql_n > 1 }
+            zone box wql_o { from: qbo, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Open"; active: wa_ql }
+            zone box wql_c { from: qbc, qby; size: 104, 28; corner: 14 continuous; cursor: pointer; label: "Close"; active: wa_ql }
             body {
                 color: im_gray; material: control
-                box { from: qcx - 168, qby; size: 104, 28; corner: 14 continuous }
-                box { from: qcx - 52, qby; size: 104, 28; corner: 14 continuous }
-                box { from: qcx + 64, qby; size: 104, 28; corner: 14 continuous }
+                box { from: qb0, qby; size: 104, 28; corner: 14 continuous }
+                box { from: qbo, qby; size: 104, 28; corner: 14 continuous }
+                box { from: qbc, qby; size: 104, 28; corner: 14 continuous }
             }
-            box { from: qcx - 168, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_s.hover }
-            box { from: qcx - 52, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_o.hover }
-            box { from: qcx + 64, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_c.hover }
-            text "Save" { at: qcx - 116, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink }
-            text "Open" { at: qcx, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink }
-            text "Close" { at: qcx + 116, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink }
-            on press wql_s { emit wa_save }
+            body {
+                color: im_gray; material: control; show: wa_ql_n > 1
+                box { from: qb0 + 116, qby; size: 104, 28; corner: 14 continuous }
+            }
+            box { from: qb0, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_s.hover }
+            box { from: qb0 + 116, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_a.hover; show: wa_ql_n > 1 }
+            box { from: qbo, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_o.hover }
+            box { from: qbc, qby; size: 104, 28; corner: 14 continuous; color: #ffffff; opacity: 8% * wql_c.hover }
+            //  Saved: a check before the word, in the iMessage blue.
+            image ic_check { at: qb0 + 24, qby + 9; size: 10, 10; tint: im_blue2; show: wa_ql_saved }
+            text "Save" { at: qb0 + 52, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink; show: not wa_ql_saved }
+            text "Saved" { at: qb0 + 58, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink; show: wa_ql_saved }
+            text "Save All {wa_ql_n}" { at: qb0 + 116 + 52, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink; show: wa_ql_n > 1 }
+            text "Open" { at: qbo + 52, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink }
+            text "Close" { at: qbc + 52, qby + 14.5; anchor: center; size: 11.5; weight: 600; family: "SF Pro Text"; color: ink }
+            on press wql_s while not wa_ql_saved { emit wa_save }
+            on press wql_s while wa_ql_saved { emit wa_sv_show }
+            on press wql_a { emit wa_save_all }
             on press wql_o { emit wa_ql_open }
             on press wql_c { wa_ql = false }
+        }
+
+        //  Saving: a notice over everything (the viewer too) — its ring while it goes, then the picture
+        //  saved, where it went, and Show, which opens the island's Files at it.
+        group {
+            show: wsv > 0.01
+            opacity: wsv
+            move: 0, 8 * (1 - wsv)
+            let svw = 360
+            let nx = (ax0 + axr) / 2 - svw / 2
+            let ny = if(wa_ql, 12, 632 - wup)
+            zone box wsv_z { from: nx, ny; size: svw, 52; corner: 26 continuous; label: "{wa_sv_msg}"; active: wa_sv_on }
+            body {
+                color: im_gray; material: control; shadow: 0, 6, 22, 35%
+                box { from: nx, ny; size: svw, 52; corner: 26 continuous }
+            }
+            //  Its picture, cut to a rounded square…
+            group {
+                show: not wa_sv_busy and wa_sv_haspic
+                clip box { from: nx + 10, ny + 10; size: 32, 32; corner: 9 continuous }
+                box { from: nx + 10, ny + 10; size: 32, 32; color: ink; opacity: 8% }
+                image wa_sv_pic { at: nx + 26 - 16 * wa_sv_s, ny + 26 - 16 * wa_sv_s; size: 32 * wa_sv_s, 32 * wa_sv_s }
+            }
+            //  …a folder for what has none (a file, a song), a mark for what failed…
+            image ic_folder_p { at: nx + 17, ny + 17; size: 18, 18; tint: ink; opacity: 80%; show: not wa_sv_busy and not wa_sv_haspic and not wa_sv_bad }
+            text "!" { at: nx + 26, ny + 26.5; anchor: center; size: 17; weight: 800; family: "SF Pro Display"; color: #ff6961; show: wa_sv_bad and not wa_sv_busy }
+            //  …or, on its way, the ring filling.
+            group {
+                show: wa_sv_busy
+                arc { at: nx + 26, ny + 26; radius: 11; span: 360deg; width: 2.4; color: ink; opacity: 18% }
+                arc { at: nx + 26, ny + 26; radius: 11; span: clamp(wa_sv_p, 0.06, 1) * 360deg; rotate: clamp(wa_sv_p, 0.06, 1) * 180deg; width: 2.4; color: im_blue2; opacity: 95% }
+            }
+            text wa_sv_msg { at: nx + 52, ny + if(wa_sv_hassub, 19.5, 26.5); anchor: left center; width: svw - 52 - if(wa_sv_ok, 84, 16); lines: 1; size: 12.5; weight: 600; family: "SF Pro Text"; color: ink }
+            text wa_sv_sub { at: nx + 52, ny + 35; anchor: left center; width: svw - 52 - if(wa_sv_ok, 84, 16); lines: 1; size: 10.5; weight: 500; family: "SF Pro Text"; color: ink; opacity: 55%; show: wa_sv_hassub }
+            //  Show: there in Files.
+            group {
+                show: wa_sv_ok
+                zone box wsv_b { from: nx + svw - 76, ny + 12; size: 64, 28; corner: 14 continuous; cursor: pointer; label: "Show in Files"; active: wa_sv_on and wa_sv_ok }
+                body {
+                    color: im_blue; opacity: 90% + 10% * wsv_b.hover
+                    box { from: nx + svw - 76, ny + 12; size: 64, 28; corner: 14 continuous }
+                }
+                text "Show" { at: nx + svw - 44, ny + 26.5; anchor: center; size: 11.5; weight: 700; family: "SF Pro Text"; color: #ffffff }
+                on press wsv_b { emit wa_sv_show }
+            }
+            on enter wsv_z { wa_sv_hov = true }
+            on leave wsv_z { wa_sv_hov = false }
         }
 
         //  ── the command line (:), Vim's, over the field: a capsule that starts with its colon, and above it
@@ -718,7 +946,7 @@ part WhatsApp {
             show: wcmd > 0.01
             opacity: wcmd
             move: 0, 6 * (1 - wcmd)
-            let wccy = 700
+            let wccy = 700 - wup
             let wcph = 12 + 32 * wacmd.count
             body {
                 color: im_gray2; material: field
@@ -751,8 +979,8 @@ part WhatsApp {
 
         //  ── not linked: the QR code, as WhatsApp Web shows it ──
         group {
-            show: not wa_linked
-            let wqx = ax0 + 470
+            show: not wa_linked and wa_svc == 0
+            let wqx = (ax0 + axr) / 2
             text "Link WhatsApp" { at: wqx, 120; anchor: center; size: 20; weight: 700; family: "SF Pro Display"; color: ink }
             text "On your phone: WhatsApp → Settings → Linked devices → Link a device, then scan this." {
                 at: wqx, 150; anchor: center; width: 520; align: center; size: 12.5; weight: 500; family: "SF Pro Text"; color: ink; opacity: 70%
@@ -782,6 +1010,27 @@ part WhatsApp {
                 at: wqx, 600; anchor: center; width: 520; align: center; size: 11; weight: 500; family: "SF Pro Text"; color: ink; opacity: 45%
             }
             on press wa_pair_z { emit wa_pair }
+        }
+        //  ── Instagram, not logged in: it uses the browser's login (Zen or Firefox), nothing typed here ──
+        group {
+            show: not wa_linked and wa_svc == 1
+            let iqx = (ax0 + axr) / 2
+            text "Instagram" { at: iqx, 250; anchor: center; size: 22; weight: 700; family: "SF Pro Display"; color: ink }
+            text "Log in to instagram.com in your browser (Zen or Firefox), then press Enter. Your login there is used here; no password is kept." {
+                at: iqx, 284; anchor: center; width: 460; align: center; size: 12.5; weight: 500; family: "SF Pro Text"; color: ink; opacity: 70%
+            }
+            text wa_msg { at: iqx, 336; anchor: center; width: 460; align: center; size: 12; weight: 600; family: "SF Pro Text"; color: im_blue2; opacity: if(wa_state == pair, 0, 1) }
+            group {
+                opacity: if(wa_state == pair, 1, 0.35)
+                zone box igpair_z { from: iqx - 64, 360; size: 128, 36; corner: 18 continuous; cursor: pointer; label: "Try again"; active: wa_state == pair and wa_svc == 1 }
+                body {
+                    color: im_blue; light: 7%, 360, 18
+                    shadow: 0, 1.8 + 0.5 * igpair_z.hover - igpair_z.pressed, 6, 21%
+                    box { from: iqx - 64, 360; size: 128, 36; corner: 18 continuous }
+                }
+                text "Try again" { at: iqx, 378.5; anchor: center; size: 12.5; weight: 600; family: "SF Pro Display"; color: #ffffff }
+            }
+            on press igpair_z { emit wa_pair }
         }
     }
     on change wa_seq { wfb: 0 ~1ms }

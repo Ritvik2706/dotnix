@@ -36,7 +36,8 @@ USER_NAME=${SUDO_USER:-$USER}
 # hyprland-uwsm.desktop did.
 SESSION=lumen.desktop
 AUTOLOGIN_CONF=/etc/sddm.conf.d/20-autologin.conf
-HOWDY_CONF=/etc/howdy/config.ini
+. ./distro.sh   # $DISTRO, howdy_paths, kargs_add
+howdy_paths || true   # HOWDY_CONF, HOWDY_COMPARE, HOWDY_MODELS (empty compare = not installed)
 UNIT_SRC="$REPO/system/systemd/hyprlock.service"
 UNIT_DST="$HOME/.config/systemd/user/hyprlock.service"
 # The boot blackout. Autologin means Hyprland composites a real, unauthenticated
@@ -60,9 +61,9 @@ GUARD_DST="$HOME/.config/systemd/user/lock-sleep-guard.service"
 # The switch itself is the kernel's call; the cursor is not. Hiding it turns
 # that beat into plain black. (TTYs still work — Ctrl+Alt+F2 — you just won't
 # see a cursor there; `setterm --cursor on` brings it back for that session.)
-GRUB_DEFAULTS=/etc/default/grub
-GRUB_CFG=/boot/grub/grub.cfg
 CURSOR_PARAM=vt.global_cursor_default=0
+GRUB_DEFAULTS=/etc/default/grub      # Fedora keeps it in step via grubby
+GRUB_CFG=/boot/grub/grub.cfg          # Arch only (Fedora: grubby, see distro.sh)
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
@@ -105,8 +106,8 @@ auth       required                    pam_faillock.so      authsucc'
 # Everything that has to be true for face unlock to work. Warnings, never
 # fatal: a broken face path still leaves the password, which is the point.
 check_face() {
-    local model=/etc/howdy/models/$USER_NAME.dat dev n
-    [[ -r /usr/lib/howdy/compare.py ]] && ok "howdy installed" \
+    local model=$HOWDY_MODELS/$USER_NAME.dat dev n
+    [[ -n $HOWDY_COMPARE ]] && ok "howdy installed" \
         || warn "howdy not installed — face unlock will stay off, password still works"
     if [[ -r $model ]]; then
         n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))))" "$model" 2>/dev/null || echo "?")
@@ -153,11 +154,9 @@ if [[ "${1:-}" == "--check" ]]; then
     [[ -r /etc/pam.d/login ]] && ok "/etc/pam.d/login present" || bad "/etc/pam.d/login missing"
 
     say "wake"
-    if [[ -f $GRUB_DEFAULTS ]]; then
-        grep -q "$CURSOR_PARAM" /proc/cmdline && ok "console cursor hidden (no blinking cursor on wake)" \
-            || { grep -q "$CURSOR_PARAM" "$GRUB_DEFAULTS" && warn "console cursor fix installed — takes effect after reboot" \
-                 || warn "console cursor visible on wake — run ./lock-setup.sh"; }
-    fi
+    grep -q "$CURSOR_PARAM" /proc/cmdline && ok "console cursor hidden (no blinking cursor on wake)" \
+        || { grep -qs "$CURSOR_PARAM" "$GRUB_DEFAULTS" && warn "console cursor fix installed — takes effect after reboot" \
+             || warn "console cursor visible on wake — run ./lock-setup.sh"; }
     grep -q 'switch:on:Lid Switch' "$REPO/hypr/lua/keybinds/power_notifications.lua" \
         && ok "locks on lid close" || bad "no lid-close lock bind"
     if systemd-inhibit --list --no-pager 2>/dev/null | grep -q "^lock-sleep-guard"; then
@@ -327,7 +326,11 @@ if [[ "${1:-}" == "--revert" ]]; then
         sudo mv "$PAM_HYPRLOCK.dotnix-bak" "$PAM_HYPRLOCK"
     fi
 
-    if [[ -f $GRUB_DEFAULTS ]] && grep -q "$CURSOR_PARAM" "$GRUB_DEFAULTS"; then
+    if [[ $DISTRO == fedora ]] && command -v grubby >/dev/null; then
+        say "restoring the console cursor"
+        sudo grubby --update-kernel=ALL --remove-args="$CURSOR_PARAM" \
+            && echo "  removed $CURSOR_PARAM (after next boot)"
+    elif [[ -f $GRUB_DEFAULTS ]] && grep -q "$CURSOR_PARAM" "$GRUB_DEFAULTS"; then
         say "restoring the console cursor"
         sudo sed -i -E "s/$CURSOR_PARAM ?//; s/ $CURSOR_PARAM//" "$GRUB_DEFAULTS"
         sudo grub-mkconfig -o "$GRUB_CFG" >/dev/null 2>&1 \
@@ -482,25 +485,15 @@ STATE_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}/face-unlock
 mkdir -p -m 700 "$STATE_DIR" && : > "$STATE_DIR/password-ok"
 
 # ── 4. hide the console cursor on wake ────────────────────────────────────
-if [[ -f $GRUB_DEFAULTS && -f $GRUB_CFG ]] && command -v grub-mkconfig >/dev/null; then
+# Arch: /etc/default/grub + grub-mkconfig; Fedora: grubby (system/distro.sh).
+if command -v grub-mkconfig >/dev/null || command -v grubby >/dev/null; then
     say "console cursor"
-    if grep -q "$CURSOR_PARAM" "$GRUB_DEFAULTS"; then
+    if kargs_has "$CURSOR_PARAM"; then
         echo "  already set"
-    elif grep -qE '^GRUB_CMDLINE_LINUX_DEFAULT="' "$GRUB_DEFAULTS"; then
-        [[ -f $GRUB_DEFAULTS.dotnix-bak ]] || sudo cp -p "$GRUB_DEFAULTS" "$GRUB_DEFAULTS.dotnix-bak"
-        sudo sed -i -E "s/^(GRUB_CMDLINE_LINUX_DEFAULT=\")/\1$CURSOR_PARAM /" "$GRUB_DEFAULTS"
-        # grub-mkconfig builds into grub.cfg.new and only renames over the real
-        # file on success, so a failure here leaves the old boot menu intact.
-        # grub.cfg is root-only (0600): the check must read it as root too, or a
-        # successful build looks like a failure and gets rolled back.
-        if sudo grub-mkconfig -o "$GRUB_CFG" >/dev/null 2>&1 && sudo grep -q "$CURSOR_PARAM" "$GRUB_CFG"; then
-            ok "$CURSOR_PARAM added — takes effect after next reboot"
-        else
-            warn "grub-mkconfig failed; restoring $GRUB_DEFAULTS"
-            sudo cp -p "$GRUB_DEFAULTS.dotnix-bak" "$GRUB_DEFAULTS"
-        fi
+    elif kargs_add "$CURSOR_PARAM"; then
+        ok "$CURSOR_PARAM added — takes effect after next reboot"
     else
-        warn "no GRUB_CMDLINE_LINUX_DEFAULT line in $GRUB_DEFAULTS — skipped"
+        warn "couldn't add $CURSOR_PARAM to the boot entries (left as they were)"
     fi
 fi
 

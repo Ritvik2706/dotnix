@@ -1,0 +1,1185 @@
+From 8bedd0f64e398202adc3b399a98152d3c97be31a Mon Sep 17 00:00:00 2001
+From: Ritvik <ritvik2014@gmail.com>
+Date: Tue, 24 Nov 2026 23:10:36 +0400
+Subject: [PATCH] liquid glass: one capture per cluster, glass-only changes
+ redrawn from the kept blur
+
+The glass of a surface was one capture over the box of all its shapes (the
+island: its workspace pill, card and right capsule, the width of the screen),
+copied and blurred again whole whenever any shape changed or anything behind
+any of it did.
+
+- Shapes near enough to melt are a cluster with a capture of its own, its box
+  the shapes plus how far their rims read the backdrop (refraction, dispersion,
+  the blur), on a 16-physical-pixel screen grid so the blur is the same wherever
+  a box starts: a shape looks the same whatever other glass is on screen.
+- A change in the glass alone (a pill gliding, a control showing) is said by a
+  GlassDamage element above the glass: redrawn there from the blur it holds, not
+  captured again. Controls are captured again only if layer 0 changed under them.
+- The frost regions' disc turns by screen position, not capture position.
+- The light/dark fade no longer damages the glass (it is drawn at one tone).
+- smithay at the pinned rev plus upstream 6054b78778 and 271a235e90 (local
+  branch niri-glass-fixes of ~/github/projects/smithay, via [patch]): after one
+  forced effect redraw over anything opaque, every glass was captured and
+  blurred again on any damage over it, for good. Drop the [patch] once the pin
+  includes both.
+- NIRI_GLASS_STATS=1: captures and blurred/drawn megapixels every 2 s.
+- glass_bench (ignored test): the island's glass offscreen, before and after,
+  timed and compared pixel by pixel.
+---
+ Cargo.lock                                   |  29 +-
+ Cargo.toml                                   |   9 +
+ src/render_helpers/background_effect.rs      |   2 +
+ src/render_helpers/framebuffer_effect.rs     |  78 ++
+ src/render_helpers/liquid_glass.rs           | 803 +++++++++++++++----
+ src/render_helpers/shaders/liquid_glass.frag |   3 +-
+ 6 files changed, 734 insertions(+), 190 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index b03ba15c..66882872 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1073,7 +1073,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -1433,7 +1433,7 @@ dependencies = [
+  "gobject-sys",
+  "libc",
+  "system-deps",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -1766,7 +1766,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
+ dependencies = [
+  "hermit-abi 0.5.2",
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -3244,7 +3244,7 @@ dependencies = [
+  "errno",
+  "libc",
+  "linux-raw-sys 0.4.15",
+- "windows-sys 0.59.0",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -3257,7 +3257,7 @@ dependencies = [
+  "errno",
+  "libc",
+  "linux-raw-sys 0.12.1",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -3498,7 +3498,7 @@ checksum = "b7c388c1b5e93756d0c740965c41e8822f866621d41acbdf6336a6a168f8840c"
+ [[package]]
+ name = "smithay"
+ version = "0.7.0"
+-source = "git+https://github.com/Smithay/smithay.git?rev=ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef#ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef"
++source = "git+file:///home/ritvik/github/projects/smithay?rev=4b4dd9a23dec51ed18e492d58420c810cfd3b791#4b4dd9a23dec51ed18e492d58420c810cfd3b791"
+ dependencies = [
+  "aliasable",
+  "appendlist",
+@@ -3573,7 +3573,7 @@ dependencies = [
+ [[package]]
+ name = "smithay-drm-extras"
+ version = "0.1.0"
+-source = "git+https://github.com/Smithay/smithay.git?rev=ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef#ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef"
++source = "git+file:///home/ritvik/github/projects/smithay?rev=4b4dd9a23dec51ed18e492d58420c810cfd3b791#4b4dd9a23dec51ed18e492d58420c810cfd3b791"
+ dependencies = [
+  "drm",
+  "libdisplay-info",
+@@ -3679,7 +3679,7 @@ dependencies = [
+  "getrandom 0.4.2",
+  "once_cell",
+  "rustix 1.1.4",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -3883,7 +3883,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c5f7c95348f20c1c913d72157b3c6dee6ea3e30b3d19502c5a7f6d3f160dacbf"
+ dependencies = [
+  "cc",
+- "windows-targets 0.52.6",
++ "windows-targets 0.48.5",
+ ]
+ 
+ [[package]]
+@@ -4324,7 +4324,7 @@ version = "0.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.48.0",
+ ]
+ 
+ [[package]]
+@@ -4366,15 +4366,6 @@ dependencies = [
+  "windows-targets 0.52.6",
+ ]
+ 
+-[[package]]
+-name = "windows-sys"
+-version = "0.59.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+-dependencies = [
+- "windows-targets 0.52.6",
+-]
+-
+ [[package]]
+ name = "windows-sys"
+ version = "0.61.2"
+diff --git a/Cargo.toml b/Cargo.toml
+index fa7164e9..acb21386 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -188,3 +188,12 @@ assets = [
+     ["resources/niri.service", "/usr/lib/systemd/user/", "644"],
+     ["resources/niri-shutdown.target", "/usr/lib/systemd/user/", "644"],
+ ]
++
++# smithay as pinned above plus two of its later damage fixes (upstream 6054b78778, 271a235e90):
++# glass (framebuffer effects) were captured and blurred again on every frame once one forced
++# redraw had happened over anything opaque, and a capture above one glass made the one below it
++# capture again. Local branch niri-glass-fixes of ~/github/projects/smithay; drop this once the
++# pin above includes them.
++[patch."https://github.com/Smithay/smithay.git"]
++smithay = { git = "file:///home/ritvik/github/projects/smithay", rev = "4b4dd9a23dec51ed18e492d58420c810cfd3b791" }
++smithay-drm-extras = { git = "file:///home/ritvik/github/projects/smithay", rev = "4b4dd9a23dec51ed18e492d58420c810cfd3b791" }
+diff --git a/src/render_helpers/background_effect.rs b/src/render_helpers/background_effect.rs
+index d148b6c1..357cd48d 100644
+--- a/src/render_helpers/background_effect.rs
++++ b/src/render_helpers/background_effect.rs
+@@ -11,6 +11,7 @@ use crate::niri_render_elements;
+ use crate::render_helpers::blur::BlurOptions;
+ use crate::render_helpers::damage::ExtraDamage;
+ use crate::render_helpers::framebuffer_effect::{FramebufferEffect, FramebufferEffectElement};
++use crate::render_helpers::liquid_glass::GlassDamage;
+ use crate::render_helpers::xray::{XrayElement, XrayPos};
+ use crate::render_helpers::RenderCtx;
+ use crate::utils::region::TransformedRegion;
+@@ -78,6 +79,7 @@ niri_render_elements! {
+         FramebufferEffect = FramebufferEffectElement,
+         Xray = XrayElement,
+         ExtraDamage = ExtraDamage,
++        GlassDamage = GlassDamage,
+     }
+ }
+ 
+diff --git a/src/render_helpers/framebuffer_effect.rs b/src/render_helpers/framebuffer_effect.rs
+index 8bd4e490..4fa32ae8 100644
+--- a/src/render_helpers/framebuffer_effect.rs
++++ b/src/render_helpers/framebuffer_effect.rs
+@@ -87,6 +87,76 @@ pub struct GlassMeasure {
+ 
+ const MEASURE_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+ 
++/// `NIRI_GLASS_STATS=1`: what the glass costs, counted and printed every two seconds — how many
++/// backdrops were captured, how many pixels were captured and blurred, and how many pixels the
++/// glass shader drew. A measure that does not swing with what else the GPU is doing.
++pub mod stats {
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    use std::sync::{Mutex, OnceLock};
++    use std::time::Instant;
++
++    static CAPTURES: AtomicU64 = AtomicU64::new(0);
++    static CAPTURED: AtomicU64 = AtomicU64::new(0);
++    static BLURRED: AtomicU64 = AtomicU64::new(0);
++    static DRAWS: AtomicU64 = AtomicU64::new(0);
++    static DRAWN: AtomicU64 = AtomicU64::new(0);
++    static SINCE: Mutex<Option<Instant>> = Mutex::new(None);
++
++    /// Every count since the start: captures, captured px, blurred px, draws, drawn px.
++    #[cfg(test)]
++    pub fn totals() -> [u64; 5] {
++        [TOTAL[0].load(Relaxed), TOTAL[1].load(Relaxed), TOTAL[2].load(Relaxed), TOTAL[3].load(Relaxed), TOTAL[4].load(Relaxed)]
++    }
++    static TOTAL: [AtomicU64; 5] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
++
++    pub fn on() -> bool {
++        static ON: OnceLock<bool> = OnceLock::new();
++        *ON.get_or_init(|| std::env::var_os("NIRI_GLASS_STATS").is_some())
++    }
++
++    pub fn capture(px: u64, blurred: bool) {
++        if !on() {
++            return;
++        }
++        CAPTURES.fetch_add(1, Relaxed);
++        CAPTURED.fetch_add(px, Relaxed);
++        TOTAL[0].fetch_add(1, Relaxed);
++        TOTAL[1].fetch_add(px, Relaxed);
++        if blurred {
++            BLURRED.fetch_add(px, Relaxed);
++            TOTAL[2].fetch_add(px, Relaxed);
++        }
++        report();
++    }
++
++    pub fn draw(px: u64) {
++        if !on() {
++            return;
++        }
++        DRAWS.fetch_add(1, Relaxed);
++        DRAWN.fetch_add(px, Relaxed);
++        TOTAL[3].fetch_add(1, Relaxed);
++        TOTAL[4].fetch_add(px, Relaxed);
++        report();
++    }
++
++    fn report() {
++        let mut since = SINCE.lock().unwrap();
++        let start = *since.get_or_insert_with(Instant::now);
++        let secs = start.elapsed().as_secs_f64();
++        if secs < 2. {
++            return;
++        }
++        *since = Some(Instant::now());
++        let mp = |a: &AtomicU64| a.swap(0, Relaxed) as f64 / 1e6 / secs;
++        let (c, d) = (CAPTURES.swap(0, Relaxed) as f64 / secs, DRAWS.swap(0, Relaxed) as f64 / secs);
++        eprintln!(
++            "glass-stats · {:.1} captures/s · captured {:.2} MP/s · blurred {:.2} MP/s · {:.1} draws/s · drawn {:.2} MP/s",
++            c, mp(&CAPTURED), mp(&BLURRED), d, mp(&DRAWN)
++        );
++    }
++}
++
+ /// A light/dark reading on its way back from the GPU: the pixels are copied
+ /// into `pbo` and read once `fence` has passed, a frame or more later, so
+ /// measuring never makes the CPU wait for the GPU to finish the frame (a
+@@ -606,6 +676,11 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
+             })??;
+ 
+             inner.dst_fb = dst;
++            stats::capture(size.w as u64 * size.h as u64, self.blur_options.is_some());
++            #[cfg(test)]
++            if std::env::var_os("GLASS_TRACE").is_some() {
++                eprintln!("capture {:?} {}x{} blur {}", self.id, size.w, size.h, self.blur_options.is_some());
++            }
+             if let Some(share) = self.glass.as_ref().and_then(|g| g.publish.as_ref()) {
+                 *share.lock().unwrap() = Some(SharpBackdrop {
+                     tex: framebuffer.clone(),
+@@ -730,6 +805,9 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
+             return Ok(());
+         }
+         let damage = &filtered[..];
++        if self.glass.is_some() {
++            stats::draw(damage.iter().map(|d| d.size.w.max(0) as u64 * d.size.h.max(0) as u64).sum());
++        }
+ 
+         // Adjust src proportionally to the dst clamping.
+         let src_loc = src.loc.to_logical(1., Transform::Normal, &src.size);
+diff --git a/src/render_helpers/liquid_glass.rs b/src/render_helpers/liquid_glass.rs
+index 922155e9..62fc995d 100644
+--- a/src/render_helpers/liquid_glass.rs
++++ b/src/render_helpers/liquid_glass.rs
+@@ -6,10 +6,14 @@ use std::sync::{Arc, Mutex};
+ use std::time::{Duration, Instant};
+ 
+ use niri_config::CornerRadius;
++use smithay::backend::renderer::element::{Element, Id, RenderElement};
+ use smithay::backend::renderer::gles::GlesRenderer;
++use smithay::backend::renderer::utils::{CommitCounter, DamageBag, DamageSet, DamageSnapshot};
++use smithay::backend::renderer::Renderer;
++use smithay::utils::user_data::UserDataMap;
+ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+ use smithay::reexports::wayland_server::Resource;
+-use smithay::utils::{Logical, Point, Rectangle, Size};
++use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size};
+ use smithay::wayland::compositor::with_states;
+ 
+ use crate::protocols::lumen_glass::{
+@@ -29,26 +33,47 @@ use crate::render_helpers::RenderCtx;
+ /// their darkened edge are drawn.
+ const EDGE_PAD: f32 = 28.;
+ 
+-/// The capture a glass is drawn from, and the state it was last drawn with (a
+-/// change re-renders it): a client surface's (lumen-glass-v1), or one of
+-/// niri's own (the screenshot UI's panel).
++/// The capture a glass is drawn from, and the state it was last drawn with: a
++/// client surface's (lumen-glass-v1), or one of niri's own (the screenshot UI's
++/// panel).
++///
++/// What it costs is the capture: the backdrop copied and blurred over the box
++/// it covers, every time something behind changes. So the shapes are drawn in
++/// clusters (shapes near enough to melt together are one): an island's
++/// workspace pill, its card and its right capsule are three captures, and a
++/// window changing under one of them blurs only that one again. And when only
++/// the glass itself changes —a pill gliding, a control showing, a card growing
++/// inside its box— nothing behind it has, so its blurred backdrop is drawn
++/// again as it is: only the pieces round the shapes that changed are redrawn
++/// (a `GlassDamage` above the glass says which), instead of the whole capture.
+ pub struct Glass(Mutex<SurfaceGlassInner>);
+ 
+ struct SurfaceGlassInner {
+-    /// Layer 0: glass on what is behind the surface. Layer 1: glass on top of
+-    /// that glass (controls inside a panel), drawn above it, so its capture
+-    /// holds layer 0's glass too and it refracts that, as on iOS.
+-    layers: [GlassLayer; 2],
++    /// Per layer, its clusters as last drawn. Layer 0: glass on what is behind
++    /// the surface. Layer 1: glass on top of that glass (controls inside a
++    /// panel), drawn above it, so its capture holds layer 0's glass too and it
++    /// refracts that, as on iOS.
++    clusters: [Vec<Cluster>; 2],
+     last: Option<LumenGlassCachedState>,
+-    /// Each shape's light/dark glass, as decided and as drawn (crossfading).
++    /// Each shape's light/dark glass, as decided (told to the client).
+     lights: Vec<ShapeLight>,
+-    /// Layer 0's crisp capture, which layer 1 bends.
++    /// Where the glass changed while what is behind it did not.
++    damage: DamageBag<f64, Logical>,
++    damage_id: Id,
++}
++
++/// Shapes near enough to melt together, drawn from one capture.
++struct Cluster {
++    layer: GlassLayer,
++    /// The capture's box (its shapes' box and EDGE_PAD), surface-local, last frame.
++    bounds: [f32; 4],
++    /// Layer 0: its crisp capture, which the controls on it bend.
+     sharp: SharpShare,
+ }
+ 
+ struct GlassLayer {
+     effect: FramebufferEffect,
+-    /// The backdrop's brightness behind each of this layer's shapes.
++    /// The backdrop's brightness behind each of this cluster's shapes.
+     measure: Arc<Mutex<GlassMeasure>>,
+     /// The reading the decisions were last made from (one decision per reading).
+     seen: Option<Instant>,
+@@ -189,24 +214,6 @@ fn packed(s: &GlassShape, x0: f32, y0: f32, v: f32, layer: u8) -> [f32; 16] {
+     ]
+ }
+ 
+-/// The layer 0 glass a control (layer 1) sits on: the smallest one holding its
+-/// centre, else the nearest.
+-fn under(shapes: &[GlassShape], s: &GlassShape) -> Option<usize> {
+-    let (cx, cy) = (s.x + s.w / 2., s.y + s.h / 2.);
+-    let base = || shapes.iter().enumerate().filter(|(_, o)| o.layer == 0);
+-    base()
+-        .filter(|(_, o)| cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h)
+-        .min_by(|(_, a), (_, b)| (a.w * a.h).total_cmp(&(b.w * b.h)))
+-        .or_else(|| {
+-            base().min_by(|(_, a), (_, b)| {
+-                let d =
+-                    |o: &GlassShape| (o.x + o.w / 2. - cx).powi(2) + (o.y + o.h / 2. - cy).powi(2);
+-                d(a).total_cmp(&d(b))
+-            })
+-        })
+-        .map(|(i, _)| i)
+-}
+-
+ /// Renders the surface's liquid glass, if it has any; `location` is the
+ /// surface's origin. Returns whether it did (then it replaces the surface's
+ /// plain background effect).
+@@ -238,13 +245,197 @@ pub fn render_for_surface(
+     })
+ }
+ 
++/// Where the glass changed while what is behind it did not: drawn above the
++/// glass, it draws nothing, and its damage makes the glass under it redraw
++/// there from the backdrop it already holds. (Damage from below the glass, or
++/// on the glass's own element, would capture and blur it all again.)
++#[derive(Clone)]
++pub struct GlassDamage {
++    id: Id,
++    snapshot: DamageSnapshot<f64, Logical>,
++    geometry: Rectangle<f64, Logical>,
++}
++
++impl std::fmt::Debug for GlassDamage {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("GlassDamage").field("geometry", &self.geometry).finish()
++    }
++}
++
++impl Element for GlassDamage {
++    fn id(&self) -> &Id {
++        &self.id
++    }
++
++    fn current_commit(&self) -> CommitCounter {
++        self.snapshot.current_commit()
++    }
++
++    fn src(&self) -> Rectangle<f64, Buffer> {
++        Rectangle::from_size(Size::from((1., 1.)))
++    }
++
++    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
++        self.geometry.to_physical_precise_up(scale)
++    }
++
++    fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
++        match self.snapshot.damage_since(commit) {
++            Some(set) => set.into_iter().map(|r| r.to_physical_precise_up(scale)).collect(),
++            None => DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)]),
++        }
++    }
++}
++
++impl<R: Renderer> RenderElement<R> for GlassDamage {
++    fn draw(
++        &self,
++        _frame: &mut R::Frame<'_, '_>,
++        _src: Rectangle<f64, Buffer>,
++        _dst: Rectangle<i32, Physical>,
++        _damage: &[Rectangle<i32, Physical>],
++        _opaque_regions: &[Rectangle<i32, Physical>],
++        _cache: Option<&UserDataMap>,
++    ) -> Result<(), R::Error> {
++        Ok(())
++    }
++}
++
++/// The benchmark's switch back to how it was drawn before clusters and glass-only damage: one
++/// capture per layer, all of it captured again on any change (tests only).
++#[cfg(test)]
++static LEGACY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// The benchmark's switch for clusters alone: one capture per layer, with glass-only damage.
++fn one_capture() -> bool {
++    #[cfg(test)]
++    return std::env::var_os("GLASS_ONE_CAPTURE").is_some();
++    #[cfg(not(test))]
++    false
++}
++
++fn legacy() -> bool {
++    #[cfg(test)]
++    return LEGACY.load(std::sync::atomic::Ordering::Relaxed);
++    #[cfg(not(test))]
++    false
++}
++
++/// How far the blur of a capture reads around a pixel, logical px (the island's frost: one or two
++/// dual-Kawase passes of a few pixels' offset, ~6 px), with room to spare.
++const BLUR_REACH: f32 = 16.;
++
++/// How far outside a shape its glass reads the backdrop: at the rim the bezel bends the view by
++/// up to 1.15× its refraction (the shader's `refraction_at`: Snell through the steepest slope,
++/// 7), spread a little more by dispersion. The capture must hold real backdrop that far out, or
++/// the rim shows the capture's clamped border.
++fn reach(s: &GlassShape) -> f32 {
++    // (And the blur's reach past that, so what is read there is not blurred against the edge.)
++    EDGE_PAD.max(s.refraction.max(0.) * 1.15 * (1. + s.dispersion.max(0.) * 0.6) + 4.) + BLUR_REACH
++}
++
++/// A shape's box grown by `by` on every side: (x0, y0, x1, y1).
++fn grown(s: &GlassShape, by: f32) -> [f32; 4] {
++    [s.x - by, s.y - by, s.x + s.w + by, s.y + s.h + by]
++}
++
++fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
++    (a[2].min(b[2]) - a[0].max(b[0])).max(0.) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.)
++}
++
++fn holds(b: [f32; 4], x: f32, y: f32) -> bool {
++    x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]
++}
++
++/// A layer's shapes in clusters: those nearer each other than `near` (they melt
++/// together, or touch) are one. Each cluster: its shapes (at most the shader's
++/// 32) and its capture's box, in surface-local px.
++fn clusters_of(shapes: &[GlassShape], layer: u8, near: f32) -> Vec<(Vec<usize>, [f32; 4])> {
++    let idx: Vec<usize> = (0..shapes.len()).filter(|&i| shapes[i].layer == layer).collect();
++    let mut parent: Vec<usize> = (0..idx.len()).collect();
++    fn root(p: &mut [usize], mut i: usize) -> usize {
++        while p[i] != i {
++            p[i] = p[p[i]];
++            i = p[i];
++        }
++        i
++    }
++    for a in 0..idx.len() {
++        for b in a + 1..idx.len() {
++            let (s, t) = (&shapes[idx[a]], &shapes[idx[b]]);
++            let gx = (s.x.max(t.x) - (s.x + s.w).min(t.x + t.w)).max(0.);
++            let gy = (s.y.max(t.y) - (s.y + s.h).min(t.y + t.h)).max(0.);
++            if gx.hypot(gy) <= near {
++                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
++                parent[ra.max(rb)] = ra.min(rb);
++            }
++        }
++    }
++    let mut out: Vec<(usize, Vec<usize>)> = Vec::new();
++    for k in 0..idx.len() {
++        let r = root(&mut parent, k);
++        match out.iter_mut().find(|(root, _)| *root == r) {
++            Some((_, members)) => {
++                if members.len() < 32 {
++                    members.push(idx[k]);
++                }
++            }
++            None => out.push((r, vec![idx[k]])),
++        }
++    }
++    out.into_iter()
++        .map(|(_, members)| {
++            let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
++            let mut pad = EDGE_PAD;
++            for &i in &members {
++                let s = &shapes[i];
++                b = [b[0].min(s.x), b[1].min(s.y), b[2].max(s.x + s.w), b[3].max(s.y + s.h)];
++                pad = pad.max(reach(s));
++            }
++            let b = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
++            (members, b)
++        })
++        .collect()
++}
++
++/// The clusters drawn now, each taking over the one it was last frame (the
++/// most overlapping) so its capture and its element stay the same: a new one
++/// is captured whole once.
++fn rematch(mut old: Vec<Cluster>, groups: &[(Vec<usize>, [f32; 4])]) -> Vec<Cluster> {
++    let mut order: Vec<usize> = (0..groups.len()).collect();
++    let area = |b: [f32; 4]| (b[2] - b[0]) * (b[3] - b[1]);
++    order.sort_by(|&a, &b| area(groups[b].1).total_cmp(&area(groups[a].1)));
++    let mut taken: Vec<Option<Cluster>> = (0..groups.len()).map(|_| None).collect();
++    for g in order {
++        let best = old
++            .iter()
++            .enumerate()
++            .map(|(k, c)| (k, overlap(c.bounds, groups[g].1)))
++            .filter(|(_, o)| *o > 0.)
++            .max_by(|a, b| a.1.total_cmp(&b.1))
++            .map(|(k, _)| k);
++        let mut c = match best {
++            Some(k) => old.swap_remove(k),
++            None => Cluster {
++                layer: GlassLayer::new(),
++                bounds: groups[g].1,
++                sharp: SharpShare::default(),
++            },
++        };
++        c.bounds = groups[g].1;
++        taken[g] = Some(c);
++    }
++    taken.into_iter().map(Option::unwrap).collect()
++}
++
+ impl Glass {
+     pub fn new() -> Self {
+         Glass(Mutex::new(SurfaceGlassInner {
+-            layers: [GlassLayer::new(), GlassLayer::new()],
++            clusters: [Vec::new(), Vec::new()],
+             last: None,
+             lights: Vec::new(),
+-            sharp: SharpShare::default(),
++            damage: DamageBag::default(),
++            damage_id: Id::new(),
+         }))
+     }
+ 
+@@ -282,165 +473,209 @@ impl Glass {
+ 
+         let mut glass = self.0.lock().unwrap();
+         let glass = &mut *glass;
+-        if glass.last.as_ref() != Some(state) {
+-            for l in &mut glass.layers {
+-                l.effect.damage();
++        let merge = state.merge.max(0.);
++
++        // What changed in the glass alone since the last frame: the boxes of the
++        // shapes that went, came or changed (as far as they reach: their edge,
++        // and their melting into their neighbours), with their layer. Something
++        // the whole surface's glass shares changing (its frost, its melting, its
++        // saturation): all of it, captured again.
++        let mut changed: Vec<([f32; 4], u8)> = Vec::new();
++        let mut all = false;
++        match glass.last.as_ref() {
++            None => all = true,
++            Some(last) if last == state => (),
++            Some(_) if legacy() => all = true,
++            Some(last) if last.merge != state.merge || last.frost != state.frost || last.saturation != state.saturation => all = true,
++            Some(last) => {
++                
++                let mut matched = vec![false; state.shapes.len()];
++                for o in &last.shapes {
++                    match (0..state.shapes.len()).find(|&j| !matched[j] && state.shapes[j] == *o) {
++                        Some(j) => matched[j] = true,
++                        None => changed.push((grown(o, EDGE_PAD + merge), o.layer)),
++                    }
++                }
++                for (j, n) in state.shapes.iter().enumerate() {
++                    if !matched[j] {
++                        changed.push((grown(n, EDGE_PAD + merge), n.layer));
++                    }
++                }
+             }
++        }
++        if glass.last.as_ref() != Some(state) {
+             let old = glass.last.as_ref().map_or(&[][..], |l| &l.shapes[..]);
+             glass.lights = carry_lights(old, &glass.lights, &state.shapes);
+             glass.last = Some(state.clone());
+         }
+-
+         if glass.lights.len() != state.shapes.len() {
+             glass.lights = vec![ShapeLight::new(); state.shapes.len()];
+         }
+         let now = Instant::now();
+ 
+-        // Layer 1 first: pushed first, it is drawn on top (and captures layer 0).
+-        for layer in [1u8, 0] {
+-            // At most the shader's 32 per layer.
+-            let idx: Vec<usize> = (0..state.shapes.len())
+-                .filter(|&i| state.shapes[i].layer == layer)
+-                .take(32)
+-                .collect();
+-            if idx.is_empty() {
+-                continue;
+-            }
+-            let lay = &mut glass.layers[layer as usize];
+-
+-            // The layer's shapes' bounding box, captured wider (see EDGE_PAD).
+-            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+-            for &i in &idx {
+-                let s = &state.shapes[i];
+-                x0 = x0.min(s.x);
+-                y0 = y0.min(s.y);
+-                x1 = x1.max(s.x + s.w);
+-                y1 = y1.max(s.y + s.h);
++        // The clusters, each the one it was before where it can be.
++        let near = |n: f32| if legacy() || one_capture() { f32::INFINITY } else { n };
++        let mut groups = [clusters_of(&state.shapes, 0, near(merge + 2.)), clusters_of(&state.shapes, 1, near(1.))];
++        // Each capture's box on a grid of 16 screen pixels: the blur halves it (each pass), so where
++        // its pixels fall depends on where the box starts. On the grid, the same backdrop blurs the
++        // same wherever a box begins: no shimmer when a box moves, the same picture whatever the
++        // clusters are.
++        let grid = 16. / scale as f32;
++        let (ox, oy) = (location.x as f32, location.y as f32);
++        for (_, b) in groups.iter_mut().flatten() {
++            *b = [
++                ((b[0] + ox) / grid).floor() * grid - ox,
++                ((b[1] + oy) / grid).floor() * grid - oy,
++                ((b[2] + ox) / grid).ceil() * grid - ox,
++                ((b[3] + oy) / grid).ceil() * grid - oy,
++            ];
++        }
++        for layer in 0..2 {
++            let old = std::mem::take(&mut glass.clusters[layer]);
++            glass.clusters[layer] = rematch(old, &groups[layer]);
++        }
++        if all {
++            for c in glass.clusters.iter_mut().flatten() {
++                c.layer.effect.damage();
+             }
+-            let (x0, y0) = ((x0 - EDGE_PAD).floor(), (y0 - EDGE_PAD).floor());
+-            let (x1, y1) = ((x1 + EDGE_PAD).ceil(), (y1 + EDGE_PAD).ceil());
+-            let geometry = Rectangle::new(
+-                location + Point::from((x0 as f64, y0 as f64)),
+-                Size::from(((x1 - x0) as f64, (y1 - y0) as f64)),
+-            );
+-
+-            // Light or dark, per shape, from this layer's latest reading.
+-            let (lum, reading) = {
+-                let m = lay.measure.lock().unwrap();
+-                (m.lum.clone(), m.last)
+-            };
+-            // Decide only on a new reading (not once per frame).
+-            let fresh = reading.is_some() && reading != lay.seen && lum.len() == idx.len();
+-            lay.seen = reading;
+-            let mut animating = false;
+-            let mut shapes: Vec<[f32; 16]> = Vec::with_capacity(idx.len());
+-            for (k, &i) in idx.iter().enumerate() {
+-                let s = &state.shapes[i];
+-                // Glass on glass is light or dark as the glass it sits on: no
+-                // reading or decision of its own, so a row of controls never
+-                // splits into light and dark ones, nor flickers by itself.
+-                if layer >= 1 {
+-                    let parent = under(&state.shapes, s);
+-                    let (v, moving) = parent.map_or((0., false), |p| {
+-                        let l = &glass.lights[p];
+-                        let v = l.value(now);
+-                        (v, v != if l.light { 1. } else { 0. })
+-                    });
+-                    animating |= moving;
+-                    // Drawn at the one tone like everything else (GLASS_TONE).
+-                    let _ = v;
+-                    shapes.push(packed(s, x0, y0, GLASS_TONE, layer));
+-                    continue;
++        } else if !changed.is_empty() {
++            // Controls whose capture holds layer 0's glass that changed under them: captured again
++            // (the damage above would redraw them from what they hold, the old glass).
++            for c in &mut glass.clusters[1] {
++                if changed.iter().any(|(b, layer)| *layer != 1 && overlap(*b, c.bounds) > 0.) {
++                    c.layer.effect.damage();
+                 }
+-                let l = &mut glass.lights[i];
+-                if fresh {
+-                    let b = lum[k];
+-                    let want = if l.light { b > LIGHT_OFF } else { b > LIGHT_ON };
+-                    if !l.known {
+-                        // The first reading: as it is, no fade on appearing.
+-                        l.known = true;
+-                        l.light = want;
+-                        l.from = if want { 1. } else { 0. };
+-                        if let Some(o) = &object {
+-                            o.appearance(i as u32, want as u32);
+-                        }
+-                    } else if want != l.light {
+-                        l.against += 1;
+-                        if l.against >= SETTLE {
+-                            l.against = 0;
+-                            l.from = l.value(now);
++            }
++            glass.damage.add(changed.iter().map(|(b, _)| {
++                Rectangle::new(Point::from((b[0] as f64, b[1] as f64)), Size::from(((b[2] - b[0]) as f64, (b[3] - b[1]) as f64)))
++            }));
++        }
++
++        // Above the glass: where it changed alone. Over a box that only grows by whole
++        // steps, so it seldom changes (a change damages all of it, once).
++        const STEP: f32 = 256.;
++        let (mut w, mut h) = (STEP, STEP);
++        for c in glass.clusters.iter().flatten() {
++            w = w.max((c.bounds[2] / STEP).ceil() * STEP);
++            h = h.max((c.bounds[3] / STEP).ceil() * STEP);
++        }
++        let mut damage_id = glass.damage_id.clone();
++        if let Some(ns) = ns {
++            damage_id = damage_id.namespaced(ns);
++        }
++        push(
++            GlassDamage {
++                id: damage_id,
++                snapshot: glass.damage.snapshot(),
++                geometry: Rectangle::new(location, Size::from((w as f64, h as f64))),
++            }
++            .into(),
++        );
++
++        // Layer 1 first: pushed first, it is drawn on top (and captures layer 0).
++        for layer in [1usize, 0] {
++            for (k, (idx, b)) in groups[layer].iter().enumerate() {
++                let (x0, y0) = (b[0], b[1]);
++                let geometry = Rectangle::new(
++                    location + Point::from((x0 as f64, y0 as f64)),
++                    Size::from(((b[2] - x0) as f64, (b[3] - y0) as f64)),
++                );
++                // The layer 0 cluster a control cluster sits on (its middle in it).
++                let (cx, cy) = ((b[0] + b[2]) / 2., (b[1] + b[3]) / 2.);
++                let under_share = (layer == 1 && idx.iter().any(|&i| state.shapes[i].sharp))
++                    .then(|| glass.clusters[0].iter().find(|c| holds(c.bounds, cx, cy)).map(|c| c.sharp.clone()))
++                    .flatten();
++                let cluster = &mut glass.clusters[layer][k];
++                let lay = &mut cluster.layer;
++
++                // Light or dark, per shape, from this cluster's latest reading.
++                let (lum, reading) = {
++                    let m = lay.measure.lock().unwrap();
++                    (m.lum.clone(), m.last)
++                };
++                // Decide only on a new reading (not once per frame).
++                let fresh = reading.is_some() && reading != lay.seen && lum.len() == idx.len();
++                lay.seen = reading;
++                let mut shapes: Vec<[f32; 16]> = Vec::with_capacity(idx.len());
++                for (n, &i) in idx.iter().enumerate() {
++                    let s = &state.shapes[i];
++                    // Glass on glass is light or dark as the glass it sits on: no
++                    // reading or decision of its own. Every glass is drawn at the one
++                    // tone (GLASS_TONE); the decision only goes to the client
++                    // (`appearance`), which switches its text with it.
++                    if layer == 0 && fresh {
++                        let l = &mut glass.lights[i];
++                        let b = lum[n];
++                        let want = if l.light { b > LIGHT_OFF } else { b > LIGHT_ON };
++                        if !l.known {
++                            // The first reading: as it is, no fade on appearing.
++                            l.known = true;
+                             l.light = want;
+-                            l.start = now;
++                            l.from = if want { 1. } else { 0. };
+                             if let Some(o) = &object {
+                                 o.appearance(i as u32, want as u32);
+                             }
++                        } else if want != l.light {
++                            l.against += 1;
++                            if l.against >= SETTLE {
++                                l.against = 0;
++                                l.from = l.value(now);
++                                l.light = want;
++                                l.start = now;
++                                if let Some(o) = &object {
++                                    o.appearance(i as u32, want as u32);
++                                }
++                            }
++                        } else {
++                            l.against = 0;
+                         }
+-                    } else {
+-                        l.against = 0;
+                     }
++                    shapes.push(packed(s, x0, y0, GLASS_TONE, layer as u8));
+                 }
+-                let v = l.value(now);
+-                animating |= v != if l.light { 1. } else { 0. };
+-                // The glass itself no longer turns light or dark: it is always
+-                // drawn at one tone (GLASS_TONE), so it looks the same over any
+-                // backdrop. The decision above still goes to the
+-                // client (`appearance`), which switches its text with it.
+-                let _ = (v, &object);
+-                shapes.push(packed(s, x0, y0, GLASS_TONE, layer));
+-            }
+-            if animating {
+-                lay.effect.damage();
+-            }
+ 
+-            let params = RenderParams {
+-                geometry,
+-                subregion: None,
+-                clip: Some((geometry, CornerRadius::default())),
+-                scale,
+-            };
+-            // Layer 1 captures layer 0's glass, already frosted: not blurred a
+-            // second time (one light pass only made it blocky).
+-            let blur = if layer >= 1 { None } else { blur };
+-            let elem = lay
+-                .effect
+-                .render(
+-                    ns,
+-                    params,
+-                    blur,
+-                    if layer >= 1 { 0. } else { noise },
+-                    state.saturation,
+-                )
+-                .with_glass(GlassDraw {
+-                    shapes,
+-                    // Frost regions (layer 3) blur layer 0's backdrop further inside them.
+-                    regions: if layer == 0 {
+-                        state
+-                            .shapes
+-                            .iter()
+-                            .filter(|s| s.layer == 3)
+-                            .take(4)
+-                            .map(|s| {
+-                                let mut m = [0.; 16];
+-                                m[..4].copy_from_slice(&[s.x - x0, s.y - y0, s.w, s.h]);
+-                                m[4] = s.radii[0];
+-                                m[5] = s.refraction.max(0.);
+-                                m
+-                            })
+-                            .collect()
+-                    } else {
+-                        Vec::new()
+-                    },
+-                    // Controls side by side stay apart: only the panels melt.
+-                    merge: if layer >= 1 { 0. } else { state.merge },
+-                    frost: state.frost,
+-                    // Layer 1 follows layer 0: nothing to read back.
+-                    measure: (layer == 0).then(|| lay.measure.clone()),
+-                    publish: (layer == 0).then(|| glass.sharp.clone()),
+-                    // Only when one of them asks: otherwise as before.
+-                    under: (layer >= 1 && idx.iter().any(|&i| state.shapes[i].sharp))
+-                        .then(|| glass.sharp.clone()),
+-                });
+-            push(elem.into());
++                let params = RenderParams {
++                    geometry,
++                    subregion: None,
++                    clip: Some((geometry, CornerRadius::default())),
++                    scale,
++                };
++                // Layer 1 captures layer 0's glass, already frosted: not blurred a
++                // second time (one light pass only made it blocky).
++                let blur = if layer >= 1 { None } else { blur };
++                let elem = lay
++                    .effect
++                    .render(ns, params, blur, if layer >= 1 { 0. } else { noise }, state.saturation)
++                    .with_glass(GlassDraw {
++                        shapes,
++                        // Frost regions (layer 3) blur this cluster's backdrop further inside them.
++                        regions: if layer == 0 {
++                            state
++                                .shapes
++                                .iter()
++                                .filter(|s| s.layer == 3 && holds(*b, s.x + s.w / 2., s.y + s.h / 2.))
++                                .take(4)
++                                .map(|s| {
++                                    let mut m = [0.; 16];
++                                    m[..4].copy_from_slice(&[s.x - x0, s.y - y0, s.w, s.h]);
++                                    m[4] = s.radii[0];
++                                    m[5] = s.refraction.max(0.);
++                                    m
++                                })
++                                .collect()
++                        } else {
++                            Vec::new()
++                        },
++                        // Controls side by side stay apart: only the panels melt.
++                        merge: if layer >= 1 { 0. } else { state.merge },
++                        frost: state.frost,
++                        // Layer 1 follows layer 0: nothing to read back.
++                        measure: (layer == 0).then(|| lay.measure.clone()),
++                        publish: (layer == 0).then(|| cluster.sharp.clone()),
++                        // Only when one of them asks: otherwise as before.
++                        under: under_share,
++                    });
++                push(elem.into());
++            }
+         }
+     }
+ }
+@@ -450,3 +685,231 @@ impl Default for Glass {
+         Self::new()
+     }
+ }
++
++#[cfg(test)]
++mod bench {
++    //! `cargo test --release --lib glass_bench -- --ignored --nocapture`: the island's glass over a
++    //! backdrop, frame after frame through smithay's damage tracker on a real GL context (no
++    //! window), drawn as before (`LEGACY`) and as now: what each costs, and whether every frame
++    //! of the two is the same picture.
++    use std::sync::atomic::Ordering::Relaxed;
++    use std::time::Instant;
++
++    use smithay::backend::allocator::Fourcc;
++    use smithay::backend::egl::native::EGLSurfacelessDisplay;
++    use smithay::backend::egl::{EGLContext, EGLDisplay};
++    use smithay::backend::renderer::damage::OutputDamageTracker;
++    use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
++    use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
++    use smithay::backend::renderer::element::Kind;
++    use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
++    use smithay::backend::renderer::{Bind, ExportMem, Offscreen};
++    use smithay::utils::{Physical, Transform};
++
++    use super::*;
++    use crate::render_helpers::framebuffer_effect::stats;
++
++    smithay::backend::renderer::element::render_elements! {
++        Bench<=GlesRenderer>;
++        Glass=BackgroundEffectElement,
++        Tex=TextureRenderElement<GlesTexture>,
++        Solid=SolidColorRenderElement,
++    }
++
++    const SCALE: f64 = 1.6;
++    const W: i32 = 2560;
++    const H: i32 = 1440;
++
++    fn shape(x: f32, y: f32, w: f32, h: f32, r: f32, layer: u8) -> GlassShape {
++        GlassShape {
++            x,
++            y,
++            w,
++            h,
++            radii: [r; 4],
++            continuous: true,
++            layer,
++            sharp: false,
++            refraction: if layer == 0 { 48. } else { 39. },
++            dispersion: 0.08,
++            bevel: if layer == 0 { 26. } else { 9. },
++            specular: 0.45,
++            magnify: if layer == 0 { 0. } else { 0.048 },
++            tint: 0.23,
++            rim_tint: 0.,
++            alpha: 1.,
++        }
++    }
++
++    /// The island with WhatsApp open: the workspace pill, the card (and its sidebar's frost), the
++    /// right capsule, the header's buttons, the field, the chosen chat's pill; frame `f` of a
++    /// scenario changes some of it.
++    fn island(scenario: &str, f: usize) -> LumenGlassCachedState {
++        let t = f as f32 / 60.;
++        let mut shapes = vec![
++            shape(8., 0., 200., 34., 17., 0),
++            shape(330., 0., 940., 760., 24., 0),
++            shape(1380., 0., 210., 34., 17., 0),
++        ];
++        let mut frost = shape(338., 8., 324., 744., 16., 3);
++        frost.refraction = 18.;
++        shapes.push(frost);
++        shapes.push(shape(1196., 12., 30., 30., 15., 1));
++        shapes.push(shape(1232., 12., 30., 30., 15., 1));
++        shapes.push(shape(680., 700., 570., 40., 20., 1));
++        let mut glide_y = 96.;
++        match scenario {
++            // Going down the chat list: the chosen chat's pill glides.
++            "list glide" => glide_y = 96. + 60. * (4. * (0.5 - 0.5 * (t * 2.).cos())),
++            // The pointer over a message: its three glass buttons fade in, stay, fade out.
++            "hover bar" => {
++                let a = (1. - (t - 1.).abs()).clamp(0., 1.);
++                if a > 0. {
++                    for k in 0..3 {
++                        let mut b = shape(1100. + 32. * k as f32, 400., 28., 28., 14., 1);
++                        b.alpha = a;
++                        shapes.push(b);
++                    }
++                }
++            }
++            // A gauge growing out of the right capsule while the card stays.
++            "capsule grows" => shapes[2].w = 210. + 130. * (0.5 - 0.5 * (t * 3.).cos()),
++            // The card growing out of the pill (everything moves: no saving expected).
++            "card opens" => {
++                let k = (t / 2.).min(1.);
++                shapes[1].w = 340. + 600. * k;
++                shapes[1].x = 630. - 300. * k;
++                shapes[1].h = 34. + 726. * k;
++            }
++            // The workspace pill and nothing else: how it looks with no other glass around.
++            "pill alone" => return LumenGlassCachedState { shapes: vec![shapes[0].clone()], merge: 17., frost: 0.3, saturation: 1.25 },
++            _ => (),
++        }
++        shapes.push(shape(346., glide_y, 308., 56., 18., 1));
++        LumenGlassCachedState { shapes, merge: 17., frost: 0.3, saturation: 1.25 }
++    }
++
++    struct Run {
++        glass: Glass,
++        damage: OutputDamageTracker,
++        target: GlesTexture,
++        ms: f64,
++        counts: [u64; 5],
++    }
++
++    #[test]
++    #[ignore]
++    fn glass_bench() {
++        std::env::set_var("NIRI_GLASS_STATS", "1");
++        let mut renderer = unsafe {
++            let display = EGLDisplay::new(EGLSurfacelessDisplay).unwrap();
++            let context = EGLContext::new(&display).unwrap();
++            GlesRenderer::new(context).unwrap()
++        };
++        crate::render_helpers::resources::init(&mut renderer);
++        crate::render_helpers::shaders::init(&mut renderer);
++
++        // A busy backdrop: soft colour fields and fine stripes (text-like detail for the lens).
++        let mut px = vec![0u8; (W * H * 4) as usize];
++        for y in 0..H {
++            for x in 0..W {
++                let i = ((y * W + x) * 4) as usize;
++                let stripe = if (y / 6) % 3 == 0 && (x / 40) % 2 == 0 { 70 } else { 0 };
++                px[i] = (40 + (x * 150 / W) as i32 + stripe).min(255) as u8;
++                px[i + 1] = (60 + (y * 120 / H) as i32 + stripe).min(255) as u8;
++                px[i + 2] = (120 + ((x + y) % 97) as i32).min(255) as u8;
++                px[i + 3] = 255;
++            }
++        }
++        let backdrop = TextureBuffer::from_memory(&mut renderer, &px, Fourcc::Abgr8888, (W, H), false, 1, Transform::Normal, None).unwrap();
++        let mut video = SolidColorBuffer::new((180, 60), [0.2, 0.3, 0.4, 1.]);
++        let blur = niri_config::Blur { passes: 2, offset: 3., noise: 0.015, saturation: 1.25, ..Default::default() };
++
++        let only = std::env::var("GLASS_SCENARIO").ok();
++        for scenario in ["pill alone", "still", "list glide", "hover bar", "capsule grows", "video behind the left pill", "card opens"] {
++            if only.as_deref().is_some_and(|o| o != scenario) {
++                continue;
++            }
++            let mut runs: Vec<Run> = (0..2)
++                .map(|_| Run {
++                    glass: Glass::new(),
++                    damage: OutputDamageTracker::new((W, H), SCALE, Transform::Normal),
++                    target: renderer.create_buffer(Fourcc::Abgr8888, (W, H).into()).unwrap(),
++                    ms: 0.,
++                    counts: [0; 5],
++                })
++                .collect();
++            let (mut worst, mut differing_frames, mut differing_px) = (0u8, 0, 0u64);
++            for f in 0..180 {
++                if scenario == "video behind the left pill" {
++                    let v = (f % 7) as f32 / 7.;
++                    video.set_color([v, 0.5 - v / 2., 0.3, 1.]);
++                }
++                let state = island(scenario, f);
++                let mut pictures = Vec::new();
++                for (k, run) in runs.iter_mut().enumerate() {
++                    LEGACY.store(k == 0, Relaxed);
++                    if std::env::var_os("GLASS_TRACE").is_some() && f < 6 {
++                        eprintln!("— frame {f} {}", if k == 0 { "before" } else { "now" });
++                    }
++                    let mut elements: Vec<Bench> = Vec::new();
++                    // The island surface sits 5 px down, as on the screen.
++                    run.glass.render(None, Point::from((0., 5.)), SCALE, &state, blur, None, &mut |e| elements.push(Bench::Glass(e)));
++                    elements.push(Bench::Solid(SolidColorRenderElement::from_buffer(&video, Point::<i32, Physical>::from((40, 12)), SCALE, 1., Kind::Unspecified)));
++                    elements.push(Bench::Tex(TextureRenderElement::from_texture_buffer(Point::<f64, Physical>::from((0., 0.)), &backdrop, None, None, None, Kind::Unspecified)));
++                    let before = stats::totals();
++                    let t0 = Instant::now();
++                    {
++                        let mut fb = renderer.bind(&mut run.target).unwrap();
++                        let res = run.damage.render_output(&mut renderer, &mut fb, 1, &elements, [0., 0., 0., 1.]).unwrap();
++                        if std::env::var_os("GLASS_TRACE").is_some() && f < 6 && f > 0 {
++                            for e in &elements {
++                                let st = res.states.element_render_state(e.id().clone());
++                                eprintln!("   {:?} geo {:?} capture {:?}", e.id(), e.geometry(SCALE.into()), st.map(|s| s.needs_capture));
++                            }
++                            eprintln!("   damage {:?}", res.damage);
++                        }
++                        let _ = res.sync.wait();
++                    }
++                    run.ms += t0.elapsed().as_secs_f64() * 1e3;
++                    let after = stats::totals();
++                    for i in 0..5 {
++                        run.counts[i] += after[i] - before[i];
++                    }
++                    let fb = renderer.bind(&mut run.target).unwrap();
++                    let mapping = renderer.copy_framebuffer(&fb, Rectangle::from_size((W, H).into()), Fourcc::Abgr8888).unwrap();
++                    drop(fb);
++                    pictures.push(renderer.map_texture(&mapping).unwrap().to_vec());
++                }
++                let (a, b) = (&pictures[0], &pictures[1]);
++                if f == 60 {
++                    if let Some(dir) = std::env::var_os("GLASS_BENCH_DUMP") {
++                        let name = scenario.replace(' ', "-");
++                        std::fs::write(std::path::Path::new(&dir).join(format!("{name}-before.rgba")), a).unwrap();
++                        std::fs::write(std::path::Path::new(&dir).join(format!("{name}-now.rgba")), b).unwrap();
++                    }
++                }
++                let mut n = 0u64;
++                for (x, y) in a.iter().zip(b) {
++                    let d = x.abs_diff(*y);
++                    worst = worst.max(d);
++                    if d > 2 {
++                        n += 1;
++                    }
++                }
++                if n > 0 {
++                    differing_frames += 1;
++                    differing_px += n;
++                }
++            }
++            for (k, run) in runs.iter().enumerate() {
++                let c = run.counts;
++                println!(
++                    "{:<28} {:<7} {:>7.1} ms GPU+CPU · {:>4} captures · captured {:>7.1} MP · blurred {:>7.1} MP · glass drawn {:>7.1} MP",
++                    scenario, if k == 0 { "before" } else { "now" }, run.ms, c[0], c[1] as f64 / 1e6, c[2] as f64 / 1e6, c[4] as f64 / 1e6
++                );
++            }
++            println!("{:<28} pictures: {} of 180 frames differ ({} channel values > 2/255), largest difference {}/255", scenario, differing_frames, differing_px, worst);
++        }
++    }
++}
+diff --git a/src/render_helpers/shaders/liquid_glass.frag b/src/render_helpers/shaders/liquid_glass.frag
+index 9bba9174..60115701 100644
+--- a/src/render_helpers/shaders/liquid_glass.frag
++++ b/src/render_helpers/shaders/liquid_glass.frag
+@@ -331,7 +331,8 @@ void main() {
+         float rd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+         region_soften = max(region_soften, r[1].y * clamp(-rd / 3.0, 0.0, 1.0));
+     }
+-    region_turn = hash12(p) * 6.2832;
++    // (Turned by where it is on the screen, not in the capture: the same however its box falls.)
++    region_turn = hash12(gl_FragCoord.xy) * 6.2832;
+ 
+     // Soft drop shadow, only outside the glass. Not looked for where it can't
+     // show: fully covered, flat or rimless glass, or too far out (the shadow's

@@ -16,10 +16,17 @@ binds {
     Mod+Y hotkey-overlay-title="Files (island card)" { spawn-sh "~/.local/bin/lumen --say island 'emit find_open'"; }
     Mod+B hotkey-overlay-title="Storage (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit stor_open'"; }
     Mod+X hotkey-overlay-title="Activity / task manager (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit act_open'"; }
+    Mod+Shift+O hotkey-overlay-title="Displays: TV / projector (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit disp_open'"; }
+    // Lost the laptop screen ("Screen only" on a TV that has gone dark): both on again.
+    Mod+Ctrl+O hotkey-overlay-title="Laptop screen back on" { spawn-sh "~/.config/niri/scripts/display.py rescue"; }
+    // Blind escape: the screen went black after a switch to NVIDIA rendering. Back to Intel (niri restarts, windows come back).
+    Mod+Ctrl+Shift+O hotkey-overlay-title="Restart desktop on Intel graphics" { spawn-sh "~/.config/niri/scripts/gpu.sh rescue"; }
+    XF86Display { spawn-sh "~/.local/bin/lumen --say island 'emit disp_open'"; }
     Mod+Shift+P hotkey-overlay-title="Colour picker (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit pick_color'"; }
     Mod+E hotkey-overlay-title="Emoji (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit emoji_open'"; }
     Mod+U hotkey-overlay-title="Mail (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit mail_big'"; }
-    Mod+W hotkey-overlay-title="WhatsApp (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit wa_big'"; }
+    Mod+W hotkey-overlay-title="WhatsApp (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit chat_wa'"; }
+    Mod+I hotkey-overlay-title="Instagram (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit chat_ig'"; }
     Mod+BackSpace hotkey-overlay-title="Clear notifications (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit notes_clear'"; }
     Mod+Shift+BackSpace hotkey-overlay-title="Notifications (island)" { spawn-sh "~/.local/bin/lumen --say island 'emit open_notes'"; }
 }

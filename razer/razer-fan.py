@@ -51,7 +51,10 @@ daemon isn't used).
 """
 import collections, fcntl, glob, json, os, re, signal, subprocess, sys, threading, time
 
-VID_PID = "00001532:0000028A"          # Blade 15 (2022), RZ09-0421
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import bladehid  # noqa: E402
+from bladehid import BladeError, Refused  # noqa: E402
+
 RPM_MIN, RPM_MAX = 3500, 5000          # that model's range in the project's device table
 ZONES = (1, 2)
 MODES = {0: "balanced", 1: "gaming", 2: "creator", 3: "silent", 4: "custom"}
@@ -90,85 +93,24 @@ NOTE = RUNTIME + "/razer-fan.json"     # the overrides, for the daemon
 LOCK = RUNTIME + "/razer-fan.lock"     # held while the daemon runs
 GAME = RUNTIME + "/razer-game.pid"     # game-guard.py's, while a game is open
 
-SIZE = 91                              # report id + 90-byte Razer report
-OK, NOT_SUPPORTED = 0x02, 0x05
-
-
-class BladeError(Exception):
-    """The control interface failed; it may work next time."""
-
-
-class Refused(BladeError):
-    """The firmware answered, and the answer was no."""
-
 
 def say(*a):
     print(*a, flush=True)
 
 
-def ioc(nr):
-    return (3 << 30) | (SIZE << 16) | (ord("H") << 8) | nr   # _IOC(READ|WRITE, 'H', nr, SIZE)
-
-
-HIDIOCSFEATURE, HIDIOCGFEATURE = ioc(0x06), ioc(0x07)
-
-
-def packet(cmd_class, cmd_id, args):
-    r = bytearray(90)
-    r[1] = 0x1F                        # transaction id
-    r[5] = len(args)
-    r[6], r[7] = cmd_class, cmd_id
-    r[8:8 + len(args)] = bytes(args)
-    crc = 0
-    for b in r[2:88]:
-        crc ^= b
-    r[88] = crc
-    return bytearray(1) + r            # report id 0 in front
-
-
-def control_node():
-    for path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
-        with open(path + "/device/uevent") as f:
-            if VID_PID not in f.read().upper():
-                continue
-        if re.search(r":\d+\.0/", os.path.realpath(path + "/device") + "/"):
-            return "/dev/" + os.path.basename(path)
-    raise BladeError("the Blade's control interface isn't here")
-
-
 class Blade:
+    """The fan and charging commands, on the shared control interface."""
+
     def __init__(self):
-        self.fd = None
+        self.hid = bladehid.Hid()
 
     def close(self):
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
+        self.hid.close()
 
     def send(self, cmd_id, args, cmd_class=0x0D):
         """One command and its checked reply. The keyboard's lighting shares this
-        interface, so a reply meant for something else is simply tried again. The
-        node is opened here, and dropped on error: a resume can replace it."""
-        try:
-            if self.fd is None:
-                self.fd = os.open(control_node(), os.O_RDWR)
-            for _ in range(5):
-                req = packet(cmd_class, cmd_id, args)
-                fcntl.ioctl(self.fd, HIDIOCSFEATURE, bytes(req))
-                time.sleep(0.003)
-                buf = bytearray(SIZE)
-                fcntl.ioctl(self.fd, HIDIOCGFEATURE, buf)
-                r = buf[1:]
-                if (r[6], r[7], r[1]) == (cmd_class, cmd_id, 0x1F):
-                    if r[0] == OK:
-                        return r[8:]
-                    if r[0] == NOT_SUPPORTED:
-                        raise Refused(f"the firmware doesn't support 0x{cmd_class:02x}{cmd_id:02x}")
-                time.sleep(0.01)
-        except OSError as e:
-            self.close()
-            raise BladeError(f"control interface: {e}") from e
-        raise BladeError(f"no good reply to 0x{cmd_class:02x}{cmd_id:02x}")
+        interface (razer-fx.py); bladehid locks each exchange against it."""
+        return self.hid.send(cmd_class, cmd_id, args, 0x1F)
 
     def mode(self, zone):
         a = self.send(0x82, [0, zone, 0, 0])

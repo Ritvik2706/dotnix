@@ -23,10 +23,13 @@
 //        {"op": "find", "jid": "…", "q": "…"}                    the messages that say it
 //        {"op": "around", "jid": "…", "id": "…"}                 a message found, and those around it
 //        {"op": "gallery", "jid": "…", "kind": "media" | "files"}
-//        {"op": "save", "jid": "…", "id": "…"}                   its file, into ~/Downloads
+//        {"op": "save", "jid": "…", "id": "…"}                   its file, into ~/Pictures/WhatsApp, ~/Videos/WhatsApp or ~/Downloads (save.go)
+//        {"op": "saveall", "jid": "…", "ids": ["…", …]}          an album
 //        {"op": "file", …, "ptt": true, "secs": 4}               a voice note recorded here
 //        {"op": "decline", "id": "…"}                           the call ringing now (calls.go)
 //        {"op": "sync"}                                          reconnect and catch up (sync.go)
+//        {"op": "vote", "jid": "…", "id": "…", "opt": 2}         a poll's option chosen, or taken back (rich.go)
+//        {"op": "join", "jid": "…", "id": "…"}                   the group an invitation is to
 //        {"op": "logout"}
 //   out  {"t": "state", "state": "pair" | "qr" | "connecting" | "ok" | "offline", "msg": "…", "qr": "/…/qr-3.png"}
 //        {"t": "chats", "unread": 4, "chats": [{jid, name, last, ts, unread, group, muted, pinned, pic}, …]}  pinned, then newest
@@ -44,7 +47,7 @@
 //        {"t": "sync", "on": true, "done": 40, "total": 312}     catching up after being away; "on": false once caught up
 //        {"t": "face", "jid": "…", "path": "/…"}                  someone's profile picture, fetched (group rows carry sjid, spic)
 //        {"t": "call", "on": true, "id": "…", "jid": "…", "name": "…", "video": false, "group": false}   ringing (calls.go)
-//   Kinds of row: text image video audio sticker doc note deleted, call ("Missed voice call"), and what stands in
+//   Kinds of row: text image video audio sticker doc location contact poll event invite note deleted, call ("Missed voice call"), and what stands in
 //   for a message: waiting (not here yet), viewonce (for the phone only), unsupported (a kind not shown here).
 //   A message also carries "react" ("👍❤️ 3"), "mine" (our reaction) and "edited".
 //
@@ -68,6 +71,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -153,8 +157,9 @@ func state(s, msg string) { emit(map[string]any{"t": "state", "state": s, "msg":
 func main() {
 	// The island ending ends this too, however it ends.
 	unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(syscall.SIGTERM), 0, 0, 0)
-	debug.SetGCPercent(50)
-	debug.SetMemoryLimit(48 << 20)
+	runtime.GOMAXPROCS(2)          // a chat client: two threads run Go code, not one per core
+	debug.SetGCPercent(40)
+	debug.SetMemoryLimit(32 << 20) // a soft target: collected harder as it nears it (a history sync goes over, briefly)
 
 	home, _ := os.UserHomeDir()
 	dataDir = filepath.Join(home, ".local/share/lumen/whatsapp")
@@ -203,7 +208,6 @@ func main() {
 		quit(0)
 	}()
 
-	go flusher()
 	sendChats()
 
 	if cli.Store.ID == nil {
@@ -211,7 +215,7 @@ func main() {
 	} else {
 		go connect()
 	}
-	go watchResume() // sync.go: catch up after the laptop wakes
+	go watchConnection() // sync.go: catch up after the laptop wakes, and when the connection died without a word
 
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<20)
@@ -232,6 +236,10 @@ func main() {
 // network is often not up yet, and whatsmeow's auto-reconnect only covers a
 // connection that once worked.
 func connect() {
+	if !connecting.CompareAndSwap(false, true) {
+		return // already trying (sync.go's watchdog and a failed resync both start this)
+	}
+	defer connecting.Store(false)
 	wait := 2 * time.Second
 	for {
 		state("connecting", "Connecting…")
@@ -281,6 +289,7 @@ func schema() {
 	// What stands in for a message has a kind of its own (they used to be "note", drawn as messages).
 	db.Exec(`UPDATE msgs SET kind = 'unsupported' WHERE kind = 'note' AND text LIKE 'This message can''t be shown here%'`)
 	db.Exec(`UPDATE msgs SET kind = 'viewonce' WHERE kind = 'note' AND (text LIKE '◉ View once%' OR text LIKE 'View once%')`)
+	richSchema()
 }
 
 // ── what the island asks ──────────────────────────────────────────
@@ -308,6 +317,11 @@ func command(op map[string]any) {
 		go fetchMedia(str("jid"), str("id")) // a big video must not hold up what is asked after it
 	case "reacts":
 		whoReacted(str("jid"), str("id"))
+	case "vote":
+		k, _ := op["opt"].(float64)
+		go vote(str("jid"), str("id"), int(k))
+	case "join":
+		go joinGroup(str("jid"), str("id"))
 	case "react":
 		go react(str("jid"), str("id"), str("emoji"))
 	case "edit":
@@ -326,6 +340,16 @@ func command(op map[string]any) {
 		gallery(str("jid"), str("kind"))
 	case "save":
 		go save(str("jid"), str("id"))
+	case "saveall":
+		var ids []string
+		if list, ok := op["ids"].([]any); ok {
+			for _, v := range list {
+				if s, ok := v.(string); ok {
+					ids = append(ids, s)
+				}
+			}
+		}
+		go saveAll(str("jid"), ids)
 	case "typing":
 		if j, err := types.ParseJID(str("jid")); err == nil && cli.IsLoggedIn() {
 			on, _ := op["on"].(bool)
@@ -571,6 +595,8 @@ func fetchMedia(jid, id string) {
 		ext = filepath.Ext(m.GetDocumentMessage().GetFileName())
 	}
 	path := filepath.Join(cacheDir, "media", safe(id)+ext)
+	// Seen at once as on its way (its ring, empty), and how far along as it comes.
+	emit(map[string]any{"t": "prog", "jid": jid, "id": id, "p": 0})
 	// Straight to the disk (a video is not held in memory), under another name until it is whole.
 	part := path + ".part"
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
@@ -578,7 +604,7 @@ func fetchMedia(jid, id string) {
 		if dm == nil || reflect.ValueOf(dm).IsNil() {
 			err = errors.New("nothing to download")
 		} else {
-			err = cli.DownloadToFile(ctx, dm, f)
+			err = cli.DownloadToFile(ctx, dm, &progress{File: f, jid: jid, id: id, size: int64(dmLength(dm))})
 		}
 		f.Close()
 	}
@@ -602,6 +628,44 @@ func fetchMedia(jid, id string) {
 	db.Exec(`UPDATE msgs SET media = ? WHERE chat = ? AND id = ?`, path, jid, id)
 	preview(id, kind, path)
 	done(path)
+}
+
+// The file being downloaded, telling the island how far along it is: a few times a second at most.
+type progress struct {
+	*os.File
+	jid, id   string
+	size, got int64
+	last      time.Time
+	lastShare float64
+}
+
+func (p *progress) Write(b []byte) (int, error) {
+	n, err := p.File.Write(b)
+	p.got += int64(n)
+	if p.size > 0 {
+		share := min(0.99, float64(p.got)/float64(p.size))
+		if share-p.lastShare >= 0.04 && time.Since(p.last) >= 120*time.Millisecond {
+			p.last, p.lastShare = time.Now(), share
+			emit(map[string]any{"t": "prog", "jid": p.jid, "id": p.id, "p": share})
+		}
+	}
+	return n, err
+}
+
+// os.File's own ReadFrom would write around Write, and nothing would be counted.
+func (p *progress) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{p}, r)
+}
+
+// How big a download is (its encrypted size is a few bytes more: close enough).
+func dmLength(dm whatsmeow.DownloadableMessage) uint64 {
+	if dm == nil || reflect.ValueOf(dm).IsNil() {
+		return 0
+	}
+	if l, ok := dm.(interface{ GetFileLength() uint64 }); ok {
+		return l.GetFileLength()
+	}
+	return 0
 }
 
 // Asks the phone to put a message's media up again (once): the answer is a
@@ -707,6 +771,9 @@ func preview(id, kind, src string) {
 	}
 	previewSlots <- struct{}{}
 	defer func() { <-previewSlots }()
+	if kind == "image" && shrinkTo(src, dst, 640, false) == nil {
+		return // in-process; a video's first frame (or a picture Go can't read) goes to ffmpeg
+	}
 	scale := "scale='if(gt(iw,ih),min(640,iw),-2)':'if(gt(iw,ih),-2,min(640,ih))'"
 	tmp := dst + ".part.jpg"
 	cmd := exec.Command("ffmpeg", "-v", "error", "-y", "-i", src, "-frames:v", "1", "-vf", scale, "-q:v", "3", tmp)
@@ -731,6 +798,7 @@ func handle(evt any) {
 			syncTotal.Store(int64(e.Total))
 			syncDone.Store(0)
 			syncing.Store(true)
+			go syncProgress()
 			run := syncRun.Add(1)
 			emit(map[string]any{"t": "sync", "on": true, "done": 0, "total": e.Total})
 			// Never longer than this, should the end not be said.
@@ -759,6 +827,13 @@ func handle(evt any) {
 		state("offline", "Reconnecting…")
 	case *events.KeepAliveTimeout:
 		state("offline", "Reconnecting…")
+		// whatsmeow waits three minutes of failed pings before reconnecting: three in a row
+		// (about a minute) is a dead connection already.
+		if e.ErrorCount >= 3 {
+			go resync("pings failing")
+		}
+	case *events.KeepAliveRestored:
+		state("ok", "")
 	case *events.StreamReplaced:
 		state("offline", "WhatsApp is open somewhere else as this device")
 	case *events.TemporaryBan:
@@ -868,8 +943,22 @@ func message(e *events.Message, live bool) {
 	}
 	// A picture of an album (several sent at once) comes wrapped, tied to the album's header (which
 	// shows nothing itself): it is a picture like any other here, and they stack as the island's do.
+	// The same wrapping also carries a better copy of one already sent (the HD picture or video sent
+	// after its standard one, or a motion photo's clip): never a message of its own (hd.go).
+	var assoc *waE2E.MessageAssociation
 	for m.GetAssociatedChildMessage().GetMessage() != nil {
+		if a := m.GetMessageContextInfo().GetMessageAssociation(); a != nil {
+			assoc = a
+		}
 		m = m.GetAssociatedChildMessage().GetMessage()
+	}
+	if a := m.GetMessageContextInfo().GetMessageAssociation(); a != nil {
+		assoc = a
+	}
+	if done, parent := betterCopy(jid, assoc, m, live); done {
+		return
+	} else if parent != "" {
+		info.ID = parent
 	}
 	// A round video note is a video like any other here (it is drawn, fetched and played as one).
 	if v := m.GetPtvMessage(); v != nil && m.VideoMessage == nil {
@@ -914,6 +1003,11 @@ func message(e *events.Message, live bool) {
 		}
 		return
 	}
+	// A vote on a poll: opened and counted on the poll (rich.go).
+	if m.GetPollUpdateMessage() != nil {
+		pollVote(e, jid)
+		return
+	}
 	text, kind := describe(m)
 	if kind == "" {
 		// Something with content this does not know how to show: said, not lost silently.
@@ -927,7 +1021,8 @@ func message(e *events.Message, live bool) {
 	// It stood in for this one (it came without its text, or of a kind not shown, and the phone has
 	// sent it again): it takes its place, as read as it was, counted once.
 	wasSeen := -1
-	db.QueryRow(`SELECT seen FROM msgs WHERE chat = ? AND id = ? AND kind IN ('waiting', 'unsupported')`, jid, info.ID).Scan(&wasSeen)
+	// (Also one kept as a line before it could be a card: a place, a poll, a contact without what it carried.)
+	db.QueryRow(`SELECT seen FROM msgs WHERE chat = ? AND id = ? AND (kind IN ('waiting', 'unsupported') OR kind = 'note' AND raw IS NULL)`, jid, info.ID).Scan(&wasSeen)
 	if wasSeen >= 0 {
 		db.Exec(`DELETE FROM msgs WHERE chat = ? AND id = ?`, jid, info.ID)
 		if live && !syncing.Load() {
@@ -960,6 +1055,9 @@ func message(e *events.Message, live bool) {
 		db.Exec(`UPDATE msgs SET text = ?, edited = 1 WHERE chat = ? AND id = ?`, text, jid, info.ID)
 	} else if !r.save(raw) {
 		return // already kept (a history message heard twice)
+	}
+	if kind == "poll" {
+		keepOrigin(jid, info)
 	}
 
 	name := ""
@@ -1048,26 +1146,32 @@ func describe(m *waE2E.Message) (string, string) {
 		return describe(m.GetDocumentWithCaptionMessage().GetMessage())
 	case m.LocationMessage != nil:
 		l := m.GetLocationMessage()
+		// A place, a contact, a poll, an event, an invitation: each a card (rich.go); the line here is
+		// what the chat list and a quote say of it.
 		if l.GetName() != "" {
-			return "📍 " + l.GetName(), "note"
+			return "📍 " + l.GetName(), "location"
 		}
-		return "📍 Location", "note"
+		return "📍 Location", "location"
 	case m.LiveLocationMessage != nil:
-		return "📍 Live location", "note"
+		return "📍 Live location", "location"
 	case m.ContactMessage != nil:
-		return "👤 " + m.GetContactMessage().GetDisplayName(), "note"
+		return "👤 " + m.GetContactMessage().GetDisplayName(), "contact"
 	case m.ContactsArrayMessage != nil:
-		return "👤 Contacts", "note"
+		list := m.GetContactsArrayMessage().GetContacts()
+		if len(list) > 1 {
+			return fmt.Sprintf("👤 %s and %d more", list[0].GetDisplayName(), len(list)-1), "contact"
+		}
+		return "👤 Contacts", "contact"
 	case m.PollCreationMessage != nil:
-		return "📊 " + m.GetPollCreationMessage().GetName(), "note"
+		return "📊 " + m.GetPollCreationMessage().GetName(), "poll"
 	case m.PollCreationMessageV3 != nil:
-		return "📊 " + m.GetPollCreationMessageV3().GetName(), "note"
+		return "📊 " + m.GetPollCreationMessageV3().GetName(), "poll"
 	case m.PollCreationMessageV2 != nil:
-		return "📊 " + m.GetPollCreationMessageV2().GetName(), "note"
+		return "📊 " + m.GetPollCreationMessageV2().GetName(), "poll"
 	case m.PollCreationMessageV4 != nil:
 		return describe(m.GetPollCreationMessageV4().GetMessage())
 	case m.PollCreationMessageV5 != nil:
-		return "📊 " + m.GetPollCreationMessageV5().GetName(), "note"
+		return "📊 " + m.GetPollCreationMessageV5().GetName(), "poll"
 	case m.EphemeralMessage != nil:
 		return describe(m.GetEphemeralMessage().GetMessage())
 	case m.GroupMentionedMessage != nil:
@@ -1075,9 +1179,9 @@ func describe(m *waE2E.Message) (string, string) {
 	case m.LottieStickerMessage != nil:
 		return describe(m.GetLottieStickerMessage().GetMessage())
 	case m.GroupInviteMessage != nil:
-		return "👥 Invitation to join " + m.GetGroupInviteMessage().GetGroupName(), "note"
+		return "👥 Invitation to join " + m.GetGroupInviteMessage().GetGroupName(), "invite"
 	case m.EventMessage != nil:
-		return "📅 " + m.GetEventMessage().GetName(), "note"
+		return "📅 " + m.GetEventMessage().GetName(), "event"
 	case m.ScheduledCallCreationMessage != nil:
 		return "📞 Scheduled call · " + m.GetScheduledCallCreationMessage().GetTitle(), "note"
 	case m.StickerPackMessage != nil:
@@ -1251,6 +1355,23 @@ func history(e *events.HistorySync) {
 				continue
 			}
 			message(ev, false)
+			// A poll's votes come with it, already opened.
+			for _, pu := range wm.GetPollUpdates() {
+				k := pu.GetPollUpdateMessageKey()
+				who := "me"
+				if !k.GetFromMe() {
+					v := k.GetParticipant()
+					if v == "" {
+						v = k.GetRemoteJID()
+					}
+					vj, err := types.ParseJID(v)
+					if err != nil {
+						continue
+					}
+					who = canon(vj, types.EmptyJID).String()
+				}
+				keepVote(jid, ev.Info.ID, who, pu.GetVote().GetSelectedOptions(), pu.GetSenderTimestampMS())
+			}
 			// History comes newest first: the newest `unread` ones from others are not seen yet.
 			if i < unread && !ev.Info.IsFromMe {
 				db.Exec(`UPDATE msgs SET seen = 0 WHERE chat = ? AND id = ?`, jid, ev.Info.ID)
@@ -1301,7 +1422,8 @@ func receipt(e *events.Receipt) {
 
 // ── names and faces ───────────────────────────────────────────────
 
-var names sync.Map // jid → the name the chat list shows
+var names sync.Map        // jid → the name the chat list shows
+var mentionNames sync.Map // the number after an "@" → who it is (mentions.go)
 
 // A person's name for the chat list, remembered (asked of the store once).
 func listName(j types.JID) string {
@@ -1463,9 +1585,21 @@ func (r row) save(raw []byte) bool {
 
 func (r row) json() map[string]any {
 	react, mine := reactionsOf(r.Chat, r.ID)
-	m := map[string]any{"id": r.ID, "me": r.Me, "from": r.SName, "text": r.Text, "ts": r.TS,
-		"kind": r.Kind, "media": r.Media, "w": r.W, "h": r.H, "st": r.St, "qfrom": r.QFrom, "qtext": r.QText,
+	// Mentions by name, not by number (mentions.go); "ments": how each is written, to be marked.
+	text, ments := named(r.Text)
+	qtext, _ := named(r.QText)
+	m := map[string]any{"id": r.ID, "me": r.Me, "from": r.SName, "text": text, "ts": r.TS,
+		"kind": r.Kind, "media": r.Media, "w": r.W, "h": r.H, "st": r.St, "qfrom": r.QFrom, "qtext": qtext,
 		"react": react, "mine": mine, "edited": r.Edited, "pic": r.pic(), "file": r.file(), "qpic": r.qpic(), "qid": r.QID}
+	if len(ments) > 0 {
+		m["ments"] = ments
+	}
+	// Saved already (save.go): where.
+	if r.Kind == "image" || r.Kind == "video" || r.Kind == "sticker" || r.Kind == "audio" || r.Kind == "doc" {
+		if p := savedPath(r.Chat, r.ID); p != "" {
+			m["saved"] = p
+		}
+	}
 	// A voice note: its length, and its waveform as a picture.
 	if r.Kind == "audio" {
 		secs, bars, wave := voiceOf(r)
@@ -1489,6 +1623,10 @@ func (r row) json() map[string]any {
 		if ok {
 			m["ltitle"], m["ldesc"], m["lpic"], m["lw"], m["lh"] = lp.Title, lp.Desc, lp.Pic, lp.W, lp.H
 		}
+	}
+	// A place, a contact, a poll, an event, a document, an invitation: its card (rich.go).
+	if c := cardOf(r); c != nil {
+		m["card"] = c
 	}
 	// In a group, who said it, and their face (fetched if not here yet: a "face" comes when it is).
 	if strings.HasSuffix(r.Chat, "@g.us") && !r.Me && r.Sender != "" {
@@ -1554,6 +1692,9 @@ func (r row) qpic() string {
 func squared(id, src string) string {
 	dst := filepath.Join(cacheDir, "media", safe(id)+"-s.jpg")
 	if exists(dst) {
+		return dst
+	}
+	if shrinkTo(src, dst, 96, true) == nil {
 		return dst
 	}
 	tmp := dst + ".part.jpg"
@@ -1645,7 +1786,7 @@ func sendOlder(jid, before string) {
 func sendMsgs(jid string) {
 	list := queryMsgs(`SELECT `+rowCols+` FROM msgs WHERE chat = ? ORDER BY ts DESC, rowid DESC LIMIT 60`, jid)
 	emit(map[string]any{"t": "msgs", "jid": jid, "msgs": list})
-	go fetchPictures(jid, list, 16)
+	go fetchPictures(jid, list, len(list))
 }
 
 // The newest `n` pictures, videos and stickers of a list (oldest first) that have
@@ -1695,35 +1836,52 @@ func smallVideo(jid, id string) bool {
 // Caught up: the list once, and the island reloads the chat it shows.
 func endSync() {
 	syncing.Store(false)
+	// A catch-up's burst over (history, pictures): its memory back to the system, a moment after.
+	time.AfterFunc(10*time.Second, debug.FreeOSMemory)
 	emit(map[string]any{"t": "sync", "on": false, "done": syncDone.Load(), "total": syncTotal.Load()})
 	lastChats = ""
 	sendChats()
 }
 
+// The chat list, again, once whatever changed it has settled (a burst is one list): 375 ms after
+// the first change. While catching up it waits for the end (endSync sends it). Nothing runs while
+// nothing changes.
 func touch() {
 	dirtyMu.Lock()
+	defer dirtyMu.Unlock()
+	if dirty {
+		return
+	}
 	dirty = true
-	dirtyMu.Unlock()
+	time.AfterFunc(375*time.Millisecond, flushChats)
 }
 
-func flusher() {
-	n := 0
-	for range time.Tick(125 * time.Millisecond) {
-		// Catching up: how far, eight times a second; the list waits for the end.
-		if syncing.Load() {
-			emit(map[string]any{"t": "sync", "on": true, "done": syncDone.Load(), "total": syncTotal.Load()})
-			continue
+func flushChats() {
+	if syncing.Load() {
+		time.AfterFunc(375*time.Millisecond, flushChats) // still catching up: the list waits
+		return
+	}
+	dirtyMu.Lock()
+	dirty = false
+	dirtyMu.Unlock()
+	sendChats()
+}
+
+// Catching up: how far along, eight times a second, only while it lasts.
+var progressing atomic.Bool
+
+func syncProgress() {
+	if !progressing.CompareAndSwap(false, true) {
+		return
+	}
+	defer progressing.Store(false)
+	t := time.NewTicker(125 * time.Millisecond)
+	defer t.Stop()
+	for range t.C {
+		if !syncing.Load() {
+			return
 		}
-		if n++; n%3 != 0 {
-			continue
-		}
-		dirtyMu.Lock()
-		d := dirty
-		dirty = false
-		dirtyMu.Unlock()
-		if d {
-			sendChats()
-		}
+		emit(map[string]any{"t": "sync", "on": true, "done": syncDone.Load(), "total": syncTotal.Load()})
 	}
 }
 
@@ -1765,7 +1923,7 @@ func sendChats() {
 		}
 		last := ""
 		if p := strings.Split(c.last, "\x1f"); len(p) == 4 {
-			last = strings.ReplaceAll(p[0], "\n", " ")
+			last, _ = named(strings.ReplaceAll(p[0], "\n", " "))
 			if last == "" {
 				last = map[string]string{"image": "📷 Photo", "video": "🎥 Video", "sticker": "Sticker"}[p[3]]
 			} else if p[3] == "image" {

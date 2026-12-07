@@ -7,9 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -271,7 +269,7 @@ func find(jid, q string) {
 	hits := []map[string]any{}
 	if q != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
-		rows, err := db.Query(`SELECT id, ts, me, sname, text FROM msgs WHERE chat = ? AND kind IN ('text', 'image', 'video', 'doc', 'note')
+		rows, err := db.Query(`SELECT id, ts, me, sname, text FROM msgs WHERE chat = ? AND kind IN ('text', 'image', 'video', 'doc', 'note', 'location', 'contact', 'poll', 'event', 'invite')
 			AND text LIKE ? ESCAPE '\' ORDER BY ts DESC, rowid DESC LIMIT 200`, jid, like)
 		if err == nil {
 			for rows.Next() {
@@ -282,6 +280,9 @@ func find(jid, q string) {
 				hits = append(hits, map[string]any{"id": id, "ts": ts, "me": me != 0, "from": from, "text": text})
 			}
 			rows.Close()
+			for _, h := range hits {
+				h["text"], _ = named(h["text"].(string))
+			}
 		}
 	}
 	emit(map[string]any{"t": "found", "jid": jid, "q": q, "hits": hits})
@@ -313,59 +314,4 @@ func gallery(jid, kind string) {
 	}
 	list := queryMsgs(`SELECT `+rowCols+` FROM msgs WHERE chat = ? AND kind IN `+kinds+` ORDER BY ts ASC, rowid ASC LIMIT 400`, jid)
 	emit(map[string]any{"t": "gallery", "jid": jid, "kind": kind, "items": list})
-}
-
-// Into ~/Downloads, under its own name (a number added when one is there already).
-func save(jid, id string) {
-	r, ok := loadRow(jid, id)
-	if !ok {
-		return
-	}
-	if r.Media == "" || strings.HasSuffix(r.Media, "-t.jpg") {
-		fetchMedia(jid, id)
-		r, _ = loadRow(jid, id)
-	}
-	if r.Media == "" || strings.HasSuffix(r.Media, "-t.jpg") {
-		emit(map[string]any{"t": "saved", "jid": jid, "id": id, "path": "", "msg": "Couldn't download it"})
-		return
-	}
-	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, "Downloads")
-	os.MkdirAll(dir, 0o755)
-	ext := filepath.Ext(r.Media)
-	base := ""
-	if r.Kind == "doc" {
-		base = strings.TrimSuffix(strings.SplitN(r.Text, "\n", 2)[0], ext)
-		base = strings.Map(func(c rune) rune {
-			if c == '/' || c == 0 {
-				return '_'
-			}
-			return c
-		}, base)
-	}
-	if base == "" {
-		base = "WhatsApp " + map[string]string{"image": "Image", "video": "Video", "sticker": "Sticker", "audio": "Audio"}[r.Kind] +
-			" " + time.Unix(r.TS, 0).Format("2006-01-02 at 15.04.05")
-	}
-	dest := filepath.Join(dir, base+ext)
-	for n := 2; ; n++ {
-		if _, err := os.Stat(dest); os.IsNotExist(err) {
-			break
-		}
-		dest = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, n, ext))
-	}
-	in, err := os.Open(r.Media)
-	if err == nil {
-		var outf *os.File
-		if outf, err = os.Create(dest); err == nil {
-			_, err = io.Copy(outf, in)
-			outf.Close()
-		}
-		in.Close()
-	}
-	if err != nil {
-		emit(map[string]any{"t": "saved", "jid": jid, "id": id, "path": "", "msg": "Couldn't save it"})
-		return
-	}
-	emit(map[string]any{"t": "saved", "jid": jid, "id": id, "path": dest, "msg": "Saved to Downloads"})
 }

@@ -121,3 +121,13 @@ window-rule {
     match app-id=r#"^[Tt]hunar$"#
     default-column-width { proportion 0.33333; }
 }
+
+// ── The mirror (island → Displays → Mirror, niri/scripts/display.py) ──
+// wl-mirror shows the laptop on the external screen, filling it. It opens
+// there without taking the focus: you keep working on the laptop.
+window-rule {
+    match app-id=r#"^at\.yrlf\.wl_mirror$"#
+    open-on-output "HDMI-A-1"
+    open-fullscreen true
+    open-focused false
+}

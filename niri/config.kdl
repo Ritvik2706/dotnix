@@ -50,4 +50,5 @@ include "conf/binds/system.kdl"
 // (../theme/wallpaper-theme.py). mode.kdl: the live look toggles
 // (scripts/mode.sh, Mod+F12 / Mod+Shift+Space).
 include "theme.kdl"
+include "gpu.kdl"     // which GPU niri renders with: written by scripts/gpu.sh at niri start
 include "mode.kdl"
