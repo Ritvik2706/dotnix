@@ -20,6 +20,7 @@
 #   eac.sh arm               once Secure Boot is on: lockdown + the final check
 #   eac.sh rollback          make the previous signed set the default again
 #   eac.sh timer on|off      the daily automatic update
+#   eac.sh flatpak           Flatpak's NVIDIA extension for the loaded driver (Bottles)
 #
 # Order: install → reboot → key → reboot (blue MOK screen) → turn Secure Boot
 # on in the BIOS → arm → reboot → status. fedora/README.md walks through it.
@@ -98,7 +99,18 @@ print(d["Digest"], k, nv)' "$j"
 }
 
 ogc_installed() { rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' 2>/dev/null | grep ogc | sort -V; }
-default_kver() { { grubby --default-kernel 2>/dev/null || sudo -n grubby --default-kernel 2>/dev/null; } | sed 's|^/boot/vmlinuz-||'; }
+# mokutil --test-key exits 1 even when it says "already enrolled", so under
+# pipefail a plain `mokutil … | grep` always fails. Match the text instead.
+key_enrolled() { [[ $(mokutil --test-key "$CERT" 2>&1) == *"already enrolled"* ]]; }
+# grubby run as a user can't read grubenv yet exits 0 printing "/boot": only a
+# /boot/vmlinuz-* answer counts.
+default_kver() {
+	local d
+	d=$(grubby --default-kernel 2>/dev/null)
+	[[ $d == /boot/vmlinuz-* ]] || d=$(sudo -n grubby --default-kernel 2>/dev/null)
+	[[ $d == /boot/vmlinuz-* ]] || return 1
+	echo "${d#/boot/vmlinuz-}"
+}
 
 # ── status ──────────────────────────────────────────────────────────────────
 cmd_status() {
@@ -108,11 +120,14 @@ cmd_status() {
 	sb=$(mokutil --sb-state 2>&1)
 	[[ $sb == *"SecureBoot enabled"* ]] && ok "Secure Boot on" \
 		|| bad "Secure Boot off — turn it on in the BIOS (after \`eac.sh key\` and its reboot)"
-	if mokutil --test-key "$CERT" 2>&1 | grep -q 'already enrolled'; then ok "Universal Blue key enrolled"
-	elif mokutil --list-new 2>/dev/null | grep -q "$SIGNER"; then warn "Universal Blue key waiting — reboot and confirm it on the blue MOK screen"
+	if key_enrolled; then ok "Universal Blue key enrolled"
+	elif mokutil --list-new 2>/dev/null | grep "$SIGNER" >/dev/null; then warn "Universal Blue key waiting — reboot and confirm it on the blue MOK screen"
 	else bad "Universal Blue key not enrolled — run: eac.sh key"; fi
 	local others
-	others=$(mokutil --list-enrolled 2>/dev/null | grep -E '^\s+Subject:' | grep -v "CN=$SIGNER" | sed 's/^\s*Subject: //')
+	# Fedora's shim lists its own built-in key (Fedora Secure Boot CA, CN=fedoraca)
+	# with the enrolled ones: every Fedora shows it, it signs Fedora's own kernels,
+	# and mokutil --delete can't remove it (it isn't in the MOK list). Not "other".
+	others=$(mokutil --list-enrolled 2>/dev/null | grep -E '^\s+Subject:' | grep -v "CN=$SIGNER" | grep -v 'CN=fedoraca' | sed 's/^\s*Subject: //')
 	[[ -z $others ]] && ok "no other enrolled MOK keys (Epic wants every one recognised)" \
 		|| bad "other MOK keys enrolled (Epic may refuse): $others — remove with mokutil --delete"
 
@@ -123,16 +138,30 @@ cmd_status() {
 		sbverify --cert "$(cert_pem 2>/dev/null || true)" "/boot/vmlinuz-$k" >/dev/null 2>&1 \
 			&& ok "kernel image signed by $SIGNER" || { [[ $k == *ogc* ]] && bad "kernel image NOT signed by $SIGNER"; }
 	fi
-	if lsmod | grep -q '^nvidia '; then
+	if lsmod | grep '^nvidia ' >/dev/null; then
 		[[ $(modinfo -F signer nvidia 2>/dev/null) == "$SIGNER" ]] && ok "NVIDIA driver loaded, signed by $SIGNER" \
 			|| bad "NVIDIA driver loaded but signed by '$(modinfo -F signer nvidia 2>/dev/null)'"
 	else
 		warn "NVIDIA driver not loaded (fine on the stock Fedora kernel; expected on the signed one)"
 	fi
-	lsmod | grep -q '^nouveau ' && bad "nouveau is loaded (it should be blacklisted by nvidia-kmod-common)"
+	if command -v flatpak >/dev/null && [[ -r /sys/module/nvidia/version ]]; then
+		local fv; fv=$(tr . - </sys/module/nvidia/version)
+		flatpak info --system "org.freedesktop.Platform.GL.nvidia-$fv" >/dev/null 2>&1 \
+			&& ok "Flatpak NVIDIA extension for the loaded driver" \
+			|| warn "no Flatpak NVIDIA extension for $(cat /sys/module/nvidia/version) — Flatpak games (Bottles) run on Intel: eac.sh flatpak"
+	fi
+		lsmod | grep '^nouveau ' >/dev/null && bad "nouveau is loaded (it should be blacklisted by nvidia-kmod-common)"
 	tainted=$(cat /proc/sys/kernel/tainted)
-	(( tainted & 8192 )) && bad "an unsigned module is loaded (taint E): $(grep -l . /sys/module/*/taint 2>/dev/null | xargs -r grep -l E | cut -d/ -f4 | tr '\n' ' ')" \
-		|| ok "no unsigned modules"
+	local unsigned
+	unsigned=$(grep -l E /sys/module/*/taint 2>/dev/null | cut -d/ -f4 | tr '\n' ' ')
+	if (( tainted & 8192 )); then
+		# The kernel trusts Universal Blue's signature only once its key is enrolled.
+		if key_enrolled; then
+			bad "an unsigned module is loaded (taint E): $unsigned"
+		else
+			warn "modules the kernel can't verify yet (taint E): ${unsigned}— expected until the Universal Blue key is enrolled (eac.sh key)"
+		fi
+	else ok "no unsigned modules"; fi
 	[[ -n $(dnf versionlock list 2>/dev/null | grep -i kernel) ]] && ok "kernel/driver versions locked (dnf won't break the set)" \
 		|| warn "no version locks — a plain dnf upgrade could replace the signed kernel"
 
@@ -148,11 +177,11 @@ cmd_status() {
 	dom=$(journalctl -b -k --no-pager 2>/dev/null | grep -oE 'Default domain type: [A-Za-z]+' | tail -1)
 	[[ $dom == *Translated* ]] && ok "IOMMU translated" \
 		|| { [[ -z $dom ]] && warn "can't read the kernel log to check the IOMMU (try with sudo)" || bad "IOMMU: $dom"; }
-	journalctl -b -k --no-pager 2>/dev/null | grep -q 'Enabled IRQ remapping' && ok "interrupt remapping on"
+	journalctl -b -k --no-pager 2>/dev/null | grep 'Enabled IRQ remapping' >/dev/null && ok "interrupt remapping on"
 
 	say "updates"
 	local cur new
-	cur=$(default_kver)
+	cur=$(default_kver) || cur=$k   # unreadable as a user: the running kernel
 	if new=$(resolve); then
 		read -r _ nk nv <<<"$new"
 		[[ $nk == "$cur" ]] && ok "the default kernel ($cur) is the newest signed set" \
@@ -219,8 +248,20 @@ install_set() { # install_set DIGEST KVER NVIDIA_EVR
 	ok "nvidia.ko signed by $SIGNER"
 
 	# Rebuilt so the nouveau blacklist from nvidia-kmod-common is in it. NVIDIA
-	# itself stays out of the initramfs: the Intel GPU drives the panel.
-	dracut -q -f --kver "$kver" || die "dracut failed for $kver"
+	# itself stays out of the initramfs: the Intel GPU drives the panel. So
+	# does nouveau: it drags ~100 MB of GSP firmware into every image, and
+	# three ~175 MB images overflow a 752 MB /boot. The other kernels'
+	# images are slimmed first, so there's room to write this one.
+	printf '%s\n' '# eac.sh: nouveau never drives the panel here; keeps /boot from filling' \
+		'omit_drivers+=" nouveau "' >/etc/dracut.conf.d/90-dotnix-no-nouveau.conf
+	# This kernel isn't the default yet, so its old image can go first.
+	rm -f "/boot/initramfs-$kver.img"
+	local k
+	for k in $(ls /lib/modules); do
+		[[ $k != "$kver" && -e /boot/initramfs-$k.img && -d /lib/modules/$k/kernel ]] || continue
+		dracut -q -f --kver "$k" || warn "dracut failed for $k (its old initramfs stays)"
+	done
+	dracut -q -f --kver "$kver" || die "dracut failed for $kver — /boot: $(df -h --output=avail /boot | tail -1) free"
 	local args=$ARGS
 	[[ -e $STATE/armed ]] && args+=" $ARMED_ARGS"
 	grubby --update-kernel="/boot/vmlinuz-$kver" --args="$args"
@@ -228,6 +269,26 @@ install_set() { # install_set DIGEST KVER NVIDIA_EVR
 	ok "default boot: $kver ($args)"
 	echo "$kver $digest $(date -Is)" >>"$STATE/sets"
 	prune "$kver"
+	flatpak_nvidia "$nv"
+}
+
+# Flatpak apps (Bottles) reach the NVIDIA GPU only through the GL extension
+# built for this exact driver version; without it they render on the Intel
+# GPU. Fetched with each new set (it is used from the next boot).
+flatpak_nvidia() { # flatpak_nvidia NVIDIA_EVR (3:620.85.02-2.fc45 or 620.85.02)
+	local v=${1#*:} e
+	v=${v%%-*}
+	command -v flatpak >/dev/null && [[ -n $v ]] || return 0
+	e=${v//./-}
+	local out=/dev/null
+	# in a terminal, show the download (a few hundred MB); quiet from the timer
+	[[ -t 1 ]] && { out=/dev/stdout; say "Flatpak NVIDIA $v extension (download, a few hundred MB)"; }
+	if flatpak install -y --noninteractive --system flathub \
+		"org.freedesktop.Platform.GL.nvidia-$e" "org.freedesktop.Platform.GL32.nvidia-$e" >"$out" 2>&1; then
+		ok "Flatpak NVIDIA $v (Bottles and other Flatpak games can use the RTX)"
+	else
+		warn "Flatpak NVIDIA $v extension didn't install — Flatpak apps stay on Intel: flatpak install flathub org.freedesktop.Platform.GL.nvidia-$e"
+	fi
 }
 
 # Keep the new set and the one before it; drop older signed sets.
@@ -262,7 +323,7 @@ cmd_install() {
 	systemctl enable nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service >/dev/null 2>&1 || true
 	systemctl enable nvidia-powerd.service >/dev/null 2>&1 || true
 	say "done — reboot into $kver"
-	mokutil --test-key "$CERT" 2>&1 | grep -q 'already enrolled' \
+	key_enrolled \
 		|| echo "  then: eac.sh key (enroll the key), reboot, confirm it, turn Secure Boot on, eac.sh arm"
 	notify normal "Signed kernel $kver installed" "Fortnite-ready kernel and NVIDIA driver are in. Reboot when convenient."
 }
@@ -287,8 +348,8 @@ cmd_key() {
 	as_root key
 	mkdir -p "$STATE"
 	check_cert
-	if mokutil --test-key "$CERT" 2>&1 | grep -q 'already enrolled'; then ok "already enrolled"; return 0; fi
-	if mokutil --list-new 2>/dev/null | grep -q "$SIGNER"; then
+	if key_enrolled; then ok "already enrolled"; return 0; fi
+	if mokutil --list-new 2>/dev/null | grep "$SIGNER" >/dev/null; then
 		ok "already queued — reboot and confirm it on the blue screen"; return 0
 	fi
 	mokutil --export >/dev/null 2>&1 && mkdir -p "$STATE/mok-before" && mv -f MOK-*.der "$STATE/mok-before/" 2>/dev/null
@@ -309,8 +370,8 @@ EOF
 cmd_arm() {
 	as_root arm
 	mkdir -p "$STATE"
-	mokutil --sb-state 2>&1 | grep -q 'SecureBoot enabled' || die "Secure Boot is off — turn it on in the BIOS first"
-	mokutil --test-key "$CERT" 2>&1 | grep -q 'already enrolled' || die "the key isn't enrolled — eac.sh key, reboot, confirm"
+	mokutil --sb-state 2>&1 | grep 'SecureBoot enabled' >/dev/null || die "Secure Boot is off — turn it on in the BIOS first"
+	key_enrolled || die "the key isn't enrolled — eac.sh key, reboot, confirm"
 	local k
 	for k in $(ogc_installed); do
 		grubby --update-kernel="/boot/vmlinuz-$k" --args="$ARGS $ARMED_ARGS"
@@ -374,6 +435,7 @@ case ${1:-status} in
 	arm)      cmd_arm ;;
 	rollback) cmd_rollback ;;
 	timer)    shift; cmd_timer "$@" ;;
-	-h|--help|help) sed -n '2,26p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+	flatpak)  as_root flatpak; flatpak_nvidia "$(cat /sys/module/nvidia/version 2>/dev/null)" ;;
+	-h|--help|help) sed -n '2,27p' "$SELF" | sed 's/^# \{0,1\}//' ;;
 	*) echo "unknown command: $1 (eac.sh help)"; exit 2 ;;
 esac

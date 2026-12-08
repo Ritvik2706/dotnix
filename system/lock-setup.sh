@@ -497,14 +497,21 @@ if command -v grub-mkconfig >/dev/null || command -v grubby >/dev/null; then
     fi
 fi
 
-# hypridle reads its config once. Restart it inside the Hyprland session
-# (not as a child of this shell) so it picks up the face-unlock listener.
-if pgrep -x hypridle >/dev/null && command -v hyprctl >/dev/null; then
+# hypridle reads its config once. Restart it inside the compositor's session
+# (not as a child of this shell) so it picks up the face-unlock listener:
+# through niri or Hyprland, whichever is running (hyprctl is installed under
+# niri too, but there it reaches nothing and hypridle would stay dead).
+spawn_in_session() {
+    if [[ -n ${NIRI_SOCKET:-} ]] && command -v niri >/dev/null; then niri msg action spawn -- "$@" >/dev/null
+    elif [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null; then hyprctl dispatch "hl.dsp.exec_cmd(\"$*\")" >/dev/null
+    else return 1; fi
+}
+if pgrep -x hypridle >/dev/null && { [[ -n ${NIRI_SOCKET:-} ]] || [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; }; then
     pkill -x hypridle
     for _ in {1..20}; do pgrep -x hypridle >/dev/null || break; sleep 0.1; done
-    hyprctl dispatch 'hl.dsp.exec_cmd("hypridle")' >/dev/null
-    sleep 0.5
-    pgrep -x hypridle >/dev/null && ok "hypridle restarted" || warn "hypridle did not come back — start it: hypridle &"
+    spawn_in_session hypridle
+    for _ in {1..10}; do pgrep -x hypridle >/dev/null && break; sleep 0.2; done
+    pgrep -x hypridle >/dev/null && ok "hypridle restarted" || warn "hypridle did not come back — start it: niri msg action spawn -- hypridle"
 fi
 
 # ── done ──────────────────────────────────────────────────────────────────

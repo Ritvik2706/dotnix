@@ -115,11 +115,15 @@ end
 -- and one state, so that is what makes it fit each screen and open only where you are. It
 -- goes where the focus goes, or where a strip calls it, and never out from under an open
 -- card or app: it waits for them to close. The other monitor shows its strip.
-wsl.LAPTOP = "eDP-2"
+-- The panel is eDP-1 or eDP-2 depending on which GPU's driver loaded first: asked of niri.
+wsl.LAPTOP = "eDP-1"
 function wsl.sizes()
     run("niri", { "msg", "-j", "outputs" }, function(out)
         local ok, o = pcall(json.decode, out or "")
         if not ok or type(o) ~= "table" then return end
+        for name in pairs(o) do
+            if string.match(name, "^eDP") then wsl.LAPTOP = name end
+        end
         for name, m in pairs(o) do
             local w = m.logical and m.logical.width
             if w then
@@ -128,6 +132,7 @@ function wsl.sizes()
         end
     end)
 end
+wsl.sizes()
 function wsl.hop(m)
     if pcall(sys.call, "screens.only", m) then
         wsl.mon = m
@@ -3154,7 +3159,9 @@ sys.watch("notifications", function(list)
         seen_id = newest.id
         local urgent = (newest.urgency or 1) >= 2
         -- (With the card open, the banner shows at the top right; not over its own list of them.)
-        if not (fact.expanded and fact.panel == "notes") and (not fact.dnd or urgent) then
+        -- A drive's (udiskie, whose hook widens the pill) is told by the pill already; it only joins the list.
+        local pilled = string.lower(newest.app or "") == "udiskie" and not urgent
+        if not (fact.expanded and fact.panel == "notes") and (not fact.dnd or urgent) and not pilled then
             if fact.banner and banner_note then batch[#batch + 1] = banner_note end
             for k = 2, #fresh do batch[#batch + 1] = fresh[k] end
             show_banner(newest)

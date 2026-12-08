@@ -1,0 +1,18 @@
+# udiskie: USB sticks and SD cards mount as they are plugged in
+# (systemd/udiskie.service via system/usb-setup.sh). Its notification lands in
+# the island's list; the pill is told by pill.sh (the island skips the banner).
+program_options:
+  automount: true
+  notify: true
+  tray: false
+  file_manager: xdg-open
+  # A list: every argument formatted on its own (a label with spaces stays one).
+  event_hook: ["sh", "-c", "exec \"$HOME/.config/udiskie/pill.sh\" \"$@\"", "pill",
+               "{event}", "{ui_id_label}", "{drive_model}", "{device_size}", "{is_luks}"]
+
+notifications:
+  device_added: false
+  device_removed: false
+  device_unmounted: false
+  device_mounted: -1
+  job_failed: -1

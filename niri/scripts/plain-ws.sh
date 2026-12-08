@@ -5,7 +5,8 @@
 #   focus  go there        move  take the column along        send  throw it, stay
 set -euo pipefail
 
-OUT=eDP-2
+OUT=$(niri msg -j outputs | jq -r 'keys[] | select(startswith("eDP"))' | head -1)   # eDP-1 or eDP-2, by GPU load order
+OUT=${OUT:-eDP-1}
 FIXED='^(browser|terminal|docs|tools|media|TV [7890])$'
 
 idx=$(niri msg -j workspaces | jq -r --arg o "$OUT" --arg f "$FIXED" '

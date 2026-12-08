@@ -108,7 +108,7 @@ scene Island {
         margin: 5
         level: top
         reserve: 34
-        screens: "eDP-2"
+        screens: "eDP-1", "eDP-2"   // the panel: its name depends on the GPU switch
         Strip(st_lap_w, st_lap_ws, isl_tv)
         zone box st_l { from: 0, 0; size: st_lap_w, 34; label: "Bring the island here"; active: isl_tv }
         on enter st_l { emit isl_lap }
@@ -134,7 +134,7 @@ scene Island {
         margin: 12
         level: overlay
         reserve: -1
-        screens: "eDP-2"      // notifications only ever show on the laptop
+        screens: "eDP-1", "eDP-2"   // notifications only ever show on the laptop
         open: fsn > 0.002
         group {
             move: if(hud_at == top_right, 16, 0), if(hud_at == top_right, 30, 0)
@@ -834,6 +834,7 @@ scene Island {
     image dv_keys = file "icons/keyboard.svg", 18, 18
     image dv_phone = file "icons/phone.svg", 18, 18
     image dv_other = file "icons/btdev.svg", 18, 18
+    image dv_usb = file "icons/usb.svg", 18, 18
     image ic_speaker_s = file "icons/speaker.svg", 14, 14
     image ic_mute_s = file "icons/muted.svg", 14, 14
     image ic_shot_l = file "icons/shot.svg", 20, 20
@@ -1287,10 +1288,12 @@ scene Island {
     // ── a device connects: the pill shows it, with its battery (AirPods-style) ──
     fact dev_on = false
     fact dv_seq = 0
-    fact dv_glyph = 0         // 0 headphones, 1 mouse, 2 keyboard, 3 phone, 4 anything else
+    fact dv_glyph = 0         // 0 headphones, 1 mouse, 2 keyboard, 3 phone, 4 anything else, 5 a USB drive
     fact dv_bat = -1          // 0..1, or -1 when it doesn't say
     text dv_name = ""
     measure dvm
+    //  A USB stick or SD card plugged in (system/usb-watch.py): dv_name, dv_glyph 5, then this.
+    event drive_in
 
     // ── landing on another desktop (niri): its name, and the apps on it ──
     fact ld_on = false
@@ -2229,6 +2232,7 @@ scene Island {
     on still idle_back for 2600ms while idle_back { idle_on = false; idle_back = false }
 
     on change dv_seq { dev_on = true }
+    on drive_in { dv_seq = dv_seq + 1 }
     on still dv_seq for 3600ms while dev_on { dev_on = false }
 
     // ── landed on another desktop: the pill says where, as the Dynamic Island

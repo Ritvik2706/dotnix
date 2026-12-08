@@ -1,7 +1,8 @@
 # dotnix
 
 Ritvik's Arch Linux desktop config: a **niri** session on a Razer Blade laptop
-(eDP-2, scale 1.6) plus a TV, with **lumen** (Ritvik's own shell runtime) drawing
+(eDP-1 or eDP-2 by GPU driver load order — never hardcode it; niri matches
+"BOE 0x0A67 Unknown", scripts ask niri for `eDP*`; scale 1.6) plus a TV, with **lumen** (Ritvik's own shell runtime) drawing
 the top "island". `install.sh` symlinks each folder into `~/.config/` (niri,
 ghostty, tmux, nvim, lumen, …), so editing here edits the live config.
 Hyprland (`hypr/`) was the previous session and is still maintained (hyprlock

@@ -35,7 +35,7 @@ Safety: whenever no external screen is lit, the laptop panel is turned back on
 """
 import json, os, shutil, subprocess, sys
 
-LAPTOP = "eDP-2"
+LAPTOP = "eDP-1"                         # set from niri below: eDP-1 or eDP-2 by GPU load order
 LAPTOP_LOGICAL = (1600, 900)             # 2560x1440 at 1.6, if it is off and niri can't say
 STATE = os.path.expanduser("~/.local/state/dotnix/displays.json")
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "display-applied")
@@ -55,6 +55,13 @@ def run(*cmd):
 
 def faking():
     return os.path.exists(FAKE)
+
+
+def laptop_name():
+    for name in outputs():
+        if name.startswith("eDP"):
+            return name
+    return LAPTOP
 
 
 def outputs():
@@ -424,6 +431,8 @@ def cmd_hotplug():
 
 
 def main(argv):
+    global LAPTOP
+    LAPTOP = laptop_name()
     if len(argv) >= 1 and argv[0] == "status":
         print(json.dumps(status()))
     elif len(argv) == 3 and argv[0] == "set":

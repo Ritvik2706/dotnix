@@ -2,7 +2,10 @@
 
 // Razer Blade 15 panel: QHD@240. Hyprland's scale "auto" came out at 1.6
 // (2560x1440 -> 1600x900 logical, whole pixels both ways).
-output "eDP-2" {
+// Matched by its EDID name: the Blade's GPU switch gives the panel a connector
+// on each GPU (eDP-1 on Intel, eDP-2 on NVIDIA here), and which number which
+// one gets depends on driver load order: eDP-2 on Arch, eDP-1 on Fedora.
+output "BOE 0x0A67 Unknown" {
     mode "2560x1440@240"
     scale 1.6
     position x=160 y=1080

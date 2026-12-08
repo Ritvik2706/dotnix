@@ -24,9 +24,13 @@ import os
 import sys
 
 # gtk4-layer-shell must be loaded before libwayland-client, which from Python
-# means LD_PRELOAD — re-exec once with it set.
-LIB = "libgtk4-layer-shell.so"
-if LIB not in os.environ.get("LD_PRELOAD", ""):
+# means LD_PRELOAD — re-exec once with it set. Use the soname (.so.0): the
+# bare .so only ships with the -devel package on Fedora, and a failed preload
+# leaves GTK making ordinary toplevels that niri tiles as empty windows.
+import ctypes.util  # noqa: E402
+
+LIB = ctypes.util.find_library("gtk4-layer-shell") or "libgtk4-layer-shell.so.0"
+if "gtk4-layer-shell" not in os.environ.get("LD_PRELOAD", ""):
     os.environ["LD_PRELOAD"] = (LIB + " " + os.environ.get("LD_PRELOAD", "")).strip()
     os.execv(sys.executable, [sys.executable] + sys.argv)
 
@@ -38,6 +42,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
+
+if not Layer.is_supported():
+    # Never fall back to plain windows: they'd tile as empty boxes.
+    sys.exit("screen-corners: layer-shell unavailable (preload failed?)")
 
 RADIUS = int(sys.argv[1]) if len(sys.argv) > 1 else 12
 NAMESPACE = "screen-corners"

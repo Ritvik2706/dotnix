@@ -59,6 +59,7 @@ part States {
             image dv_keys { at: 0, 0; size: 18, 18; tint: s_ink; show: dv_glyph == 2 }
             image dv_phone { at: 0, 0; size: 18, 18; tint: s_ink; show: dv_glyph == 3 }
             image dv_other { at: 0, 0; size: 18, 18; tint: s_ink; show: dv_glyph == 4 }
+            image dv_usb { at: 0, 0; size: 18, 18; tint: s_ink; show: dv_glyph == 5 }
         }
         text dv_name {
             at: 44, 17; anchor: left center; width: 180; lines: 1

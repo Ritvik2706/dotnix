@@ -50,10 +50,10 @@ python3-pyudev python3-evdev python3-pytesseract python3-tkinter
 niri xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-portal-gtk
 hyprland hyprlock hypridle hyprpaper hyprpicker hyprsunset uwsm   # COPR lionheartp/Hyprland
 xdg-desktop-portal-hyprland awww gpu-screen-recorder              # COPR lionheartp/Hyprland
-howdy                                            # COPR principis/howdy-beta
+# howdy: best-effort in setup.sh (its COPR can lag a Fedora release)
 keyd                                             # COPR alternateved/keyd
 sddm sddm-wayland-generic qt6-qtsvg qt6-qtdeclarative qt6-qt5compat
-polkit-kde libnotify
+polkit-kde libnotify udisks2 udiskie
 waybar wofi
 
 # ── wayland desktop tools ───────────────────────────────────────────────────
@@ -68,7 +68,7 @@ pipewire pipewire-alsa pipewire-pulseaudio pipewire-jack-audio-connection-kit
 pipewire-gstreamer wireplumber alsa-utils alsa-sof-firmware pulseaudio-libs
 bluez bluez-tools
 iwd systemd-networkd
-power-profiles-daemon                            # swapped in for tuned-ppd
+# power-profiles-daemon: setup.sh's power step swaps it in for tuned-ppd
 usbmuxd ifuse
 cups cups-pk-helper system-config-printer
 

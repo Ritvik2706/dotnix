@@ -105,7 +105,7 @@ step_repos() {
 	done
 	ok "RPM Fusion free + nonfree (its NVIDIA packages excluded)"
 	local c
-	for c in lionheartp/Hyprland scottames/ghostty alternateved/keyd lihaohong/yazi principis/howdy-beta; do
+	for c in lionheartp/Hyprland scottames/ghostty alternateved/keyd lihaohong/yazi starfish/howdy-beta; do
 		sudo dnf copr enable -y "$c" >/dev/null 2>&1 && ok "COPR $c" || warn "COPR $c failed to enable"
 	done
 	[[ -f /etc/yum.repos.d/cloudflared.repo ]] \
@@ -126,6 +126,11 @@ step_packages() {
 	sudo dnf install -y --skip-unavailable "${pkgs[@]}" || return 1
 	for p in "${pkgs[@]}"; do rpm -q --whatprovides "$p" >/dev/null 2>&1 || missing+=("$p"); done
 	((${#missing[@]})) && warn "not available, skipped: ${missing[*]}" || ok "all ${#pkgs[@]} installed"
+	# howdy (COPR starfish/howdy-beta, howdy + its Python deps incl. dlib) on its
+	# own: if the COPR ever lags Fedora's Python, the rest still installs.
+	inst howdy || sudo dnf install -y howdy >/dev/null 2>&1 && ok "howdy (face unlock)" \
+		|| warn "howdy won't install from COPR starfish/howdy-beta on Fedora $FEDORA — face unlock off; see fedora/howdy.sh status"
+	return 0
 }
 
 step_media() {
@@ -185,34 +190,48 @@ step_tools() {
 		curl -fsSL https://claude.ai/install.sh | bash && ok "Claude Code" || warn "Claude Code installer failed"
 	else ok "Claude Code already there"; fi
 	# opencode + codex: Arch had them as packages; npm puts them in ~/.local/bin.
+	info "npm: opencode, codex (quiet for a minute or two)…"
 	npm install -g --prefix "$HOME/.local" opencode-ai @openai/codex >/dev/null 2>&1 \
 		&& ok "opencode, codex (~/.local/bin)" || warn "npm install of opencode/codex failed"
+	info "go: sesh (quiet while it builds)…"
 	GOBIN=$HOME/.local/bin go install github.com/joshmedeski/sesh/v2@latest 2>/dev/null \
 		&& ok "sesh (~/.local/bin)" || warn "sesh install failed"
 	if ! have ollama; then
 		# ollama.com's build has CUDA (Fedora's package doesn't). Its system
 		# service is turned off: dotnix runs ollama as a user service with the
 		# models in ~/.ollama (system/systemd/ollama.service).
-		curl -fsSL https://ollama.com/install.sh | sh && sudo systemctl disable --now ollama.service 2>/dev/null \
-			&& ok "ollama (models stay in ~/.ollama)" || warn "ollama install failed"
+		curl -fsSL https://ollama.com/install.sh | sh || true   # exits non-zero over small things
+		have ollama && ok "ollama (models stay in ~/.ollama)" || warn "ollama install failed"
 	else ok "ollama already there"; fi
+	# The installer's system service runs as user `ollama` with its own empty
+	# model store, on the user service's port: always off, even after a failed run.
+	if systemctl is-enabled --quiet ollama.service 2>/dev/null || systemctl is-active --quiet ollama.service; then
+		sudo systemctl disable --now ollama.service && ok "ollama's system service off (the user service has your models)"
+	fi
 	if ! have linux-enable-ir-emitter; then
 		local v=6.1.2 t
 		t=$(mktemp -d)
 		# 6.1.2 = what Arch had, so its saved config still applies (7.x changed the format).
 		if curl -fsSL "https://github.com/EmixamPP/linux-enable-ir-emitter/releases/download/$v/linux-enable-ir-emitter-$v-release.systemd.x86-64.tar.gz" -o "$t/ir.tgz"; then
-			tar -tzf "$t/ir.tgz" | grep -vqE '^(\./)?((usr|etc|lib|lib64)/|$)' \
+			tar -tzf "$t/ir.tgz" | grep -vE '^(\./)?((usr|etc|lib|lib64|var)/|$)' >/dev/null \
 				&& warn "IR emitter tarball has unexpected paths — not installed (see $t/ir.tgz)" \
 				|| { sudo tar -C / --no-same-owner -xzf "$t/ir.tgz" && ok "linux-enable-ir-emitter $v"; }
 		else warn "IR emitter download failed (face unlock may need it: the IR LEDs stay off)"; fi
 	fi
-	if [[ ! -x /usr/local/bin/prime-run ]]; then
-		sudo tee /usr/local/bin/prime-run >/dev/null <<'EOF'
+	# DRI_PRIME=1: Mesa's device-select layer otherwise lists the Intel GPU first
+	# in Vulkan, and native Vulkan games take the first one. Rewritten when it
+	# differs, so a fix here reaches machines set up before it.
+	local pr
+	pr=$(cat <<'EOF'
 #!/bin/sh
-# Run a program on the NVIDIA GPU (Arch's nvidia-prime had this).
-export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia
+# Run a program on the NVIDIA GPU (Arch's nvidia-prime had this; DRI_PRIME=1
+# puts NVIDIA first in Vulkan too, as Fedora's "Launch using Discrete GPU" does).
+export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia DRI_PRIME=1
 exec "$@"
 EOF
+)
+	if [[ $(cat /usr/local/bin/prime-run 2>/dev/null) != "$pr" ]]; then
+		printf '%s\n' "$pr" | sudo tee /usr/local/bin/prime-run >/dev/null
 		sudo chmod 755 /usr/local/bin/prime-run && ok "prime-run"
 	fi
 }
@@ -268,7 +287,7 @@ step_restore() {
 		local g
 		for g in $(<"$S/groups"); do
 			[[ $g == "$USER" ]] && continue
-			getent group "$g" >/dev/null && ! id -nG | grep -qw "$g" && sudo usermod -aG "$g" "$USER" && info "added to group $g"
+			getent group "$g" >/dev/null && ! id -nG | grep -w "$g" >/dev/null && sudo usermod -aG "$g" "$USER" && info "added to group $g"
 		done
 	else
 		warn "no saved Arch files — skipping Wi-Fi, Bluetooth, face models, IR emitter, hostname"
@@ -327,8 +346,8 @@ step_build() {
 	local f stale=()
 	for f in "$HOME"/.local/bin/* "$HOME"/.cargo/bin/*; do
 		[[ -f $f && ! -L $f ]] || continue
-		file -b "$f" 2>/dev/null | grep -q '^ELF' || continue
-		ldd "$f" 2>&1 | grep -qE 'not found|version .GLIBC' && stale+=("${f/#$HOME/\~}")
+		file -b "$f" 2>/dev/null | grep '^ELF' >/dev/null || continue
+		ldd "$f" 2>&1 | grep -E 'not found|version .GLIBC' >/dev/null && stale+=("${f/#$HOME/\~}")
 	done
 	((${#stale[@]})) && warn "built on Arch, won't run here (rebuild or reinstall): ${stale[*]}" || ok "no stale binaries in ~/.local/bin, ~/.cargo/bin"
 }
@@ -340,6 +359,7 @@ step_system() {
 	./power-setup.sh || warn "power-setup.sh failed"
 	sudo ./gaming-setup.sh || warn "gaming-setup.sh failed"
 	./niri-patched-setup.sh || warn "niri-patched-setup.sh failed"
+	./usb-setup.sh || warn "usb-setup.sh failed"
 	"$DOTNIX/sddm/apply.sh" || warn "sddm/apply.sh failed"
 	./lock-setup.sh || warn "lock-setup.sh failed — re-run it: system/lock-setup.sh"
 	cd - >/dev/null || true
@@ -429,6 +449,10 @@ EOF
 step_nvidia() {
 	"$DOTNIX/fedora/eac.sh" install || return 1
 	"$DOTNIX/fedora/eac.sh" timer on
+	# nvidia-settings' autostart loads X11 settings: under niri it only fails.
+	mkdir -p "$HOME/.config/autostart"
+	printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=NVIDIA X Server Settings' 'Hidden=true' \
+		>"$HOME/.config/autostart/nvidia-settings-load.desktop"
 }
 
 # ── network ─────────────────────────────────────────────────────────────────
@@ -447,10 +471,17 @@ step_network() {
 </busconfig>
 EOF
 	sudo systemctl reload dbus.service 2>/dev/null
+	# Online = any one link (Wi-Fi or the iPhone tether). By default it waits for
+	# every link, and tether-dedupe.sh blocks Wi-Fi while tethered: a failed unit
+	# and a 2-minute stall at every boot.
+	sudo mkdir -p /etc/systemd/system/systemd-networkd-wait-online.service.d
+	printf '%s\n' '[Service]' 'ExecStart=' 'ExecStart=/usr/lib/systemd/systemd-networkd-wait-online --any --timeout=30' \
+		| sudo tee /etc/systemd/system/systemd-networkd-wait-online.service.d/any.conf >/dev/null
+	sudo systemctl daemon-reload
 	if systemctl is-active --quiet iwd && ! systemctl is-active --quiet NetworkManager; then
 		ok "already on iwd + systemd-networkd"; return 0
 	fi
-	sudo find /var/lib/iwd -maxdepth 1 -name '*.psk' 2>/dev/null | grep -q . \
+	sudo find /var/lib/iwd -maxdepth 1 -name '*.psk' 2>/dev/null | grep . >/dev/null \
 		|| { warn "no saved Wi-Fi networks for iwd — staying on NetworkManager (setup.sh --redo network after copying /var/lib/iwd)"; return 0; }
 	say "switching to iwd + systemd-networkd (network drops for a few seconds)"
 	sudo systemctl stop NetworkManager.service wpa_supplicant.service 2>/dev/null
@@ -503,7 +534,7 @@ main() {
 		*) echo "unknown option $1 (--help)"; return 2 ;;
 	esac
 	[[ $EUID -ne 0 ]] || { echo "run as yourself, not root — it uses sudo"; return 1; }
-	[[ -z $only ]] || printf '%s\n' "${STEPS[@]}" | grep -qx "$only" || { echo "no step '$only' (--list)"; return 2; }
+	[[ -z $only ]] || printf '%s\n' "${STEPS[@]}" | grep -x "$only" >/dev/null || { echo "no step '$only' (--list)"; return 2; }
 	sudo -v || return 1
 	( while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) 2>/dev/null &
 	echo "== $(date -Is) setup.sh ${*:-}" >>"$LOG"

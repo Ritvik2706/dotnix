@@ -73,7 +73,7 @@ restore)
 			niri msg action move-window-to-workspace --window-id "$id" --focus false "$name"
 		done
 	plan=$(jq -c 'map(select((.name // "") | test("^TV [7890]$") | not))' <<<"$plan")
-	niri msg action focus-monitor eDP-2 2>/dev/null || true
+	niri msg action focus-monitor "$(niri msg -j outputs | jq -r 'keys[] | select(startswith("eDP"))' | head -1)" 2>/dev/null || true
 
 	# Saved workspaces, in order, become 1, 2, ...
 	order=$(jq -r '[.[].idx] | unique | .[]' <<<"$plan")

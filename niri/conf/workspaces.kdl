@@ -14,11 +14,11 @@
 // The names are not bare digits: `niri msg action ... 7` means index 7.
 // These names are also in project.sh, plain-ws.sh, wm.sh and island.luau.
 
-workspace "browser" { open-on-output "eDP-2"; }
-workspace "terminal" { open-on-output "eDP-2"; }
-workspace "docs" { open-on-output "eDP-2"; }
-workspace "media" { open-on-output "eDP-2"; }
-workspace "tools" { open-on-output "eDP-2"; }
+workspace "browser" { open-on-output "BOE 0x0A67 Unknown"; }
+workspace "terminal" { open-on-output "BOE 0x0A67 Unknown"; }
+workspace "docs" { open-on-output "BOE 0x0A67 Unknown"; }
+workspace "media" { open-on-output "BOE 0x0A67 Unknown"; }
+workspace "tools" { open-on-output "BOE 0x0A67 Unknown"; }
 workspace "TV 7" { open-on-output "HDMI-A-1"; }
 workspace "TV 8" { open-on-output "HDMI-A-1"; }
 workspace "TV 9" { open-on-output "HDMI-A-1"; }

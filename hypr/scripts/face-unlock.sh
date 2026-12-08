@@ -62,8 +62,8 @@ LOCK_WAIT_SECS=10                 # how long `run` waits for the lock to engage
 REARM_FRESH_SECS=5                # a rearm older than this is ignored at start
 
 # ── paths ─────────────────────────────────────────────────────────────────
-# Where howdy lives differs: Arch's howdy-git /usr/lib/howdy, Fedora's COPR
-# /usr/lib64/... (system/distro.sh finds it).
+# Where howdy lives differs: Arch's howdy-git /usr/lib/howdy, Fedora's build
+# (COPR starfish/howdy-beta) site-packages (system/distro.sh finds it).
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../system/distro.sh"
 howdy_paths || true
 COMPARE=${HOWDY_COMPARE:-/usr/lib/howdy/compare.py}

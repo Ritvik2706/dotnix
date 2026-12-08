@@ -93,7 +93,8 @@ on top, as on Arch. Check:
 - [ ] both monitors (island, glass, borders) — `verify-look` skill
 - [ ] Wi-Fi page on the island, Bluetooth, sound
 - [ ] mic: `system/mic-check.sh -v`
-- [ ] face unlock: `system/lock-setup.sh --check`
+- [ ] face unlock: `fedora/howdy.sh status` and `system/lock-setup.sh --check` (not installed? `fedora/howdy.sh`)
+- [ ] USB stick: plug one in; it mounts, the pill widens (`systemctl --user status udiskie`)
 - [ ] wallpaper (Mod+P) re-themes everything
 - [ ] Zen opens your profile (same `/opt/zen-browser-bin` path, so same profile)
 - [ ] `fedora/eac.sh status`: kernel and NVIDIA lines ✓; Secure Boot ones ✗ for now
